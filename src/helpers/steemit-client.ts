@@ -22,6 +22,14 @@ export interface MyCommunity {
   context: string;
 }
 
+export interface SteemitContent {
+  category: string;
+  title: string;
+  permlink: string;
+  body: string;
+  json_metadata: string;
+}
+
 const STEEM_RPC_SERVER_LIST = ['https://api.steemit.com'];
 
 export class SteemitClient {
@@ -62,12 +70,12 @@ export class SteemitClient {
       method: 'POST',
       body,
     });
-    const json = JSON.parse(response);
+    const json = JSON.parse(response) as SteemitRPCError | SteemitRPCAllSubscriptions;
     if ('error' in json) {
-      const error = (json as SteemitRPCError).error;
+      const error = json.error;
       throw new Error(error.data ?? error.message);
     }
-    const { result } = json as SteemitRPCAllSubscriptions;
+    const { result } = json;
     return result?.map<MyCommunity>(([name, title, role, context]) => ({
       name,
       title,
@@ -81,9 +89,9 @@ export class SteemitClient {
   }
 
   appendDefaultFooter({ body }: SteemitPost): string {
-    if (!body.contains(DEFAULT_FOOTER)) body += `\n\n${DEFAULT_FOOTER}`;
-    // eslint-disable-next-line no-control-regex
-    return body.replace(/\x08/g, '');
+    if (!body.includes(DEFAULT_FOOTER)) body += `\n\n${DEFAULT_FOOTER}`;
+    // 백스페이스 문자(U+0008) 제거
+    return body.split('\b').join('');
   }
 
   decryptPassword(password: string): string {
@@ -110,8 +118,8 @@ export class SteemitClient {
     return this.client.broadcast.comment(commentOperation, privateKey);
   }
 
-  getPost(username: string, permlink: string) {
-    return this.client.database.call('get_content', [username, permlink]);
+  async getPost(username: string, permlink: string): Promise<SteemitContent> {
+    return (await this.client.database.call('get_content', [username, permlink])) as SteemitContent;
   }
 
   publishPost(post: SteemitPost, { rewardType }: SteemitPostOptions) {

@@ -1,6 +1,4 @@
-/* eslint-disable no-console */
-/* eslint-disable @typescript-eslint/no-explicit-any */
-import { MarkdownView, Notice, Plugin, stringifyYaml, TFile } from 'obsidian';
+import { FrontMatterCache, MarkdownView, Notice, Plugin, stringifyYaml, TFile } from 'obsidian';
 
 import { Publisher } from './helpers/publisher';
 import { SteemitClient } from './helpers/steemit-client';
@@ -9,13 +7,9 @@ import { DEFAULT_SETTINGS, SteemitSettingTab } from './settings';
 import { SteemitPluginSettings, SteemitPost, SteemitPostOptions } from './types';
 import { SubmitConfirmModal } from './ui/submit_confirm_modal';
 export default class SteemitPlugin extends Plugin {
-  private _settings?: SteemitPluginSettings;
+  settings?: SteemitPluginSettings;
   readonly appName = `${this.manifest.id}/${this.manifest.version}`;
   client?: SteemitClient;
-
-  get settings() {
-    return this._settings;
-  }
 
   async onload() {
     await this.loadSettings();
@@ -57,17 +51,20 @@ export default class SteemitPlugin extends Plugin {
   }
 
   async loadSettings() {
-    this._settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
+    this.settings = {
+      ...DEFAULT_SETTINGS,
+      ...((await this.loadData()) as Partial<SteemitPluginSettings> | null),
+    };
   }
 
   async saveSettings() {
-    await this.saveData(this._settings);
+    await this.saveData(this.settings);
   }
 
   async scrapSteemit(view: MarkdownView, file: TFile) {
     try {
       const frontmatter = new Publisher(this).getFrontMatter(file);
-      const url = frontmatter?.url;
+      const url = frontmatter?.url as string | undefined;
       if (!url) {
         throw new Error('Front Matter not found. expect a url.');
       }
@@ -82,7 +79,7 @@ export default class SteemitPlugin extends Plugin {
 
       const [, , username, permlink] = new URL(url).pathname.split('/');
       const res = await new SteemitClient().getPost(username.slice(1), permlink);
-      const metadata = JSON.parse(res.json_metadata || '{}');
+      const metadata = JSON.parse(res.json_metadata || '{}') as { tags?: string[] };
       const newFrontmatter = stringifyYaml({
         ...frontmatter,
         category: res.category,
@@ -101,9 +98,9 @@ export default class SteemitPlugin extends Plugin {
           return content;
         });
       }
-    } catch (ex: any) {
+    } catch (ex) {
       console.warn(ex);
-      new Notice(ex.toString());
+      new Notice(String(ex));
     }
   }
 
@@ -124,8 +121,8 @@ export default class SteemitPlugin extends Plugin {
       new SubmitConfirmModal(this, post, (post, postOptions) => {
         void this.publishAndUpdate(post, postOptions, file);
       }).open();
-    } catch (e: any) {
-      new Notice(e.toString());
+    } catch (e) {
+      new Notice(String(e));
     }
   }
 
@@ -134,15 +131,15 @@ export default class SteemitPlugin extends Plugin {
       try {
         const response = await this.client.publishPost(post, postOptions);
         new Notice(`Post published successfully! ${response.id}`);
-      } catch (err: any) {
+      } catch (err) {
         console.warn(err);
-        new Notice(err.toString());
+        new Notice(String(err));
         return;
       }
 
       try {
         await this.updateFileContent(post, file);
-      } catch (err: any) {
+      } catch (err) {
         console.warn(err);
         new Notice("The post was published, but the note's properties could not be updated.");
       }
@@ -150,7 +147,7 @@ export default class SteemitPlugin extends Plugin {
   }
 
   async updateFileContent(post: SteemitPost, file: TFile) {
-    await this.app.fileManager.processFrontMatter(file, frontMatter => {
+    await this.app.fileManager.processFrontMatter(file, (frontMatter: FrontMatterCache) => {
       applyPostFrontMatter(frontMatter, post);
     });
   }

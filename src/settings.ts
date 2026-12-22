@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { App, Notice, PluginSettingTab, Setting } from 'obsidian';
 import SteemitPlugin from './main';
 import { RewardType, SteemitPluginSettings } from './types';
@@ -41,7 +40,6 @@ export class SteemitSettingTab extends PluginSettingTab {
       try {
         await this.plugin.saveSettings();
       } catch (error) {
-        // eslint-disable-next-line no-console
         console.error(error);
         new Notice('Error saving settings. Please check your settings.');
       }
@@ -67,7 +65,7 @@ export class SteemitSettingTab extends PluginSettingTab {
           if (isSecret && value && !Encrypt.isEncrypted(value)) {
             value = Encrypt.encryptString(value);
           }
-          this.saveSettings(key, value);
+          await this.saveSettings(key, value);
         });
       });
     } else if (type === 'dropdown') {

@@ -1,8 +1,11 @@
-/* eslint-disable no-console */
 import { FrontMatterCache, Notice, TFile, getLinkpath } from 'obsidian';
-import SteemitPlugin from 'src/main';
+import type SteemitPlugin from '../main';
 import { makeDefaultPermlink, removeObsidianComments, stripFrontmatter } from './utils';
-import { SteemitPost } from 'src/types';
+import { SteemitPost } from '../types';
+
+interface DataviewWindow {
+  DataviewAPI?: { tryQueryMarkdown(query: string, originFile: string): Promise<string> };
+}
 
 export class Publisher {
   constructor(private readonly plugin: SteemitPlugin) {}
@@ -16,11 +19,15 @@ export class Publisher {
     body = await this.renderDataViews(body, file);
     body = await this.renderLinksToFullPath(body, file);
 
+    const text = (key: string) => {
+      const value = frontMatter?.[key] as string | number | string[] | null | undefined;
+      return value ? value.toString() : '';
+    };
     const results = {
-      category: frontMatter?.category?.toString() || '',
-      permlink: frontMatter?.permlink?.toString() || makeDefaultPermlink(),
-      title: frontMatter?.title?.toString() || file.basename,
-      tags: frontMatter?.tags?.toString() || '',
+      category: text('category'),
+      permlink: text('permlink') || makeDefaultPermlink(),
+      title: text('title') || file.basename,
+      tags: text('tags'),
       body,
     };
     return results;
@@ -40,9 +47,9 @@ export class Publisher {
       try {
         const block = queryBlock[0];
         const query = queryBlock[1];
-        if ('DataviewAPI' in window) {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const markdown = await (window as any).DataviewAPI.tryQueryMarkdown(query, file.path);
+        const dataview = (window as DataviewWindow).DataviewAPI;
+        if (dataview) {
+          const markdown = await dataview.tryQueryMarkdown(query, file.path);
           result = result.replace(block, markdown);
         }
       } catch (err) {
