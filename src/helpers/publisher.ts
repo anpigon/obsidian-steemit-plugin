@@ -21,7 +21,7 @@ export class Publisher {
 
     const text = (key: string) => {
       const value = frontMatter?.[key] as string | number | string[] | null | undefined;
-      return value ? value.toString() : '';
+      return value?.toString() ?? '';
     };
     const results = {
       category: text('category'),
