@@ -19,9 +19,8 @@ export default class Encrypt {
       const encrypted = cipher.update(text, 'utf8', 'base64');
       return `${iv.toString('base64')}:${encrypted}${cipher.final('base64')}`;
     } catch (error) {
-      // eslint-disable-next-line no-console
       console.error('Error encrypting:', error);
-      throw new Error('Encryption failed.');
+      throw new Error('Encryption failed.', { cause: error });
     }
   }
 
@@ -36,9 +35,8 @@ export default class Encrypt {
       const decrypted = decipher.update(encryptedText, 'base64', 'utf8');
       return decrypted + decipher.final('utf8');
     } catch (error) {
-      // eslint-disable-next-line no-console
       console.error('Error decrypting:', error);
-      throw new Error('Decryption failed.');
+      throw new Error('Decryption failed.', { cause: error });
     }
   }
 

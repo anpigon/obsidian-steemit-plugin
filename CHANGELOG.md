@@ -2,6 +2,24 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [0.4.5](https://github.com/anpigon/obsidian-steemit-plugin/compare/0.4.4...0.4.5) (2026-12-23)
+
+
+### ⚠ Action required
+
+* The ids of both commands changed, so custom hotkeys for "Publish current note" and "Import from URL" must be assigned again.
+
+### Bug Fixes
+
+* follow current Obsidian plugin guidelines ([#8](https://github.com/anpigon/obsidian-steemit-plugin/pull/8))
+* keep unrelated and empty properties, and list-style tags, when a published note is updated
+* report a failed note update separately from a failed publish
+* cancel an import instead of overwriting a note that was edited in the meantime
+
+### Documentation
+
+* describe account requirements and network use in the README
+
 ### [0.4.4](https://github.com/anpigon/obsidian-steemit-plugin/compare/0.4.3...0.4.4) (2024-06-27)
 
 

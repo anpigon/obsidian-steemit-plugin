@@ -1,5 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-/* eslint-disable no-console */
 import { Modal, Notice, Setting } from 'obsidian';
 
 import SteemitPlugin from '../main';
@@ -24,7 +22,7 @@ export class SubmitConfirmModal extends Modal {
   // postOptions 초기화
   private initializePostOptions() {
     this.postData.category = this.postData.category || this.plugin.settings?.category || '';
-	this.postData.tags = this.postData.tags || this.plugin.settings?.tags || '';
+    this.postData.tags = this.postData.tags || this.plugin.settings?.tags || '';
     this.postOptions.rewardType = this.plugin.settings?.rewardType || RewardType.DEFAULT;
   }
 
@@ -138,7 +136,8 @@ export class SubmitConfirmModal extends Modal {
   }
 
   async onOpen() {
-    this.setTitle('Publish to Steemit');
+    // Modal.setTitle()은 Obsidian 1.5.1부터 지원하므로 titleEl을 사용한다.
+    this.titleEl.setText('Publish to Steemit');
     const { contentEl } = this;
     contentEl.classList?.add('steem-plugin');
 
