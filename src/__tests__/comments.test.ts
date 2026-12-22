@@ -39,6 +39,22 @@ describe('unclosed comments', () => {
     expect(stripObsidianComments(input)).toEqual({ content: expected, unclosed: true });
   });
 
+  // A stray marker must not turn a later comment inside out.
+  it.each([
+    ['100%% done\n\n%%\nsecret\n%%\nend', '100'],
+    ['a %% b\nc %%secret%% d', 'a '],
+    ['- %% secret\nmore %%\nend', '- '],
+  ])('does not reopen the note after a stray marker in %j', (input, expected) => {
+    expect(stripObsidianComments(input)).toEqual({ content: expected, unclosed: true });
+  });
+
+  it.each([
+    ['  %% secret\nmore %%\nend', '  \nend'],
+    ['> %% secret\n> more %%\nend', '> \nend'],
+  ])('reads %j as a block comment', (input, expected) => {
+    expect(stripObsidianComments(input)).toEqual({ content: expected, unclosed: false });
+  });
+
   it('reports closed comments as closed', () => {
     expect(stripObsidianComments('a %%b%% c').unclosed).toBe(false);
   });
@@ -81,6 +97,24 @@ describe('text that only looks like code', () => {
     ['- item\n\n  ```\n  code\n\n%% secret %%', '- item\n\n  ```\n  code\n\n'],
   ])('removes the comment in %j', (input, expected) => {
     expect(strip(input)).toBe(expected);
+  });
+
+  it.each(['- item\n\n  ```\n  code\n\n', '    ```\ncode\n\n'])(
+    'does not pair the unclosed fence in %j with a later block',
+    start => {
+      const later = '\n\n```\nlater %% code %%\n```';
+      expect(strip(`${start}%% secret %%${later}`)).toBe(`${start}${later}`);
+    },
+  );
+
+  it('knows that a list item can start with a code fence', () => {
+    const start = '- ```\n  code\n  ```\n\n    ';
+    expect(strip(`${start}%% secret %%`)).toBe(start);
+  });
+
+  it('keeps an indented top-level fence with unindented code', () => {
+    const note = ' ```\n%% code %%\n ```';
+    expect(strip(note)).toBe(note);
   });
 
   it('lets a comment hide a code fence', () => {

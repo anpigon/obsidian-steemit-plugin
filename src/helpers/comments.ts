@@ -29,7 +29,7 @@ function closesFence(line: string, fence: Fence) {
   );
 }
 
-function openFence(lines: string[], index: number): Fence | null {
+function openFence(lines: string[], index: number, inList: boolean): Fence | null {
   const { quoteDepth, rest } = splitQuote(lines[index]);
   const match = FENCE_OPEN.exec(rest.trimEnd());
   if (!match) return null;
@@ -39,8 +39,12 @@ function openFence(lines: string[], index: number): Fence | null {
   // An unclosed fence runs to the end of the note only when it cannot be anything else.
   if (!listMarker && !spaces) return fence;
 
+  // Inside a list or an indented block, the fence cannot reach past a less indented line.
+  const contained = !!listMarker || spaces.length > 3 || (!!spaces && inList);
   for (const line of lines.slice(index + 1)) {
-    if (splitQuote(line).quoteDepth < quoteDepth) break;
+    const quoted = splitQuote(line);
+    if (quoted.quoteDepth < quoteDepth) break;
+    if (contained && quoted.rest.trim() && quoted.rest.search(/\S/) < fence.indent) break;
     if (closesFence(line, fence)) return fence;
   }
   return null;
@@ -54,9 +58,12 @@ function findCodeSpanEnd(line: string, from: number, length: number) {
   return null;
 }
 
+// A comment that starts a line can close on a later line. One that starts after other text
+// has to close on the same line, or the rest of the note is hidden.
 function scanLine(line: string, inComment: boolean) {
   let text = '';
   let position = 0;
+  let hideRest = false;
 
   while (position < line.length) {
     if (inComment) {
@@ -65,8 +72,17 @@ function scanLine(line: string, inComment: boolean) {
       position = end + 2;
       inComment = false;
     } else if (line.startsWith('%%', position)) {
-      position += 2;
-      inComment = true;
+      if (/^[\s>]*$/.test(line.slice(0, position))) {
+        position += 2;
+        inComment = true;
+      } else {
+        const end = line.indexOf('%%', position + 2);
+        if (end < 0) {
+          hideRest = true;
+          break;
+        }
+        position = end + 2;
+      }
     } else if (line[position] === '\\') {
       text += line.slice(position, position + 2);
       position += 2;
@@ -82,7 +98,7 @@ function scanLine(line: string, inComment: boolean) {
     }
   }
 
-  return { text, inComment };
+  return { text, inComment, hideRest };
 }
 
 export function stripObsidianComments(content: string) {
@@ -94,7 +110,9 @@ export function stripObsidianComments(content: string) {
   let inIndentedCode = false;
   let afterBlank = true;
 
-  lines.forEach((line, index) => {
+  let hideRest = false;
+
+  for (const [index, line] of lines.entries()) {
     const blank = !line.trim();
     const startsInComment = inComment;
 
@@ -103,9 +121,10 @@ export function stripObsidianComments(content: string) {
     if (fence) {
       result += line;
       if (closesFence(line, fence)) fence = null;
-    } else if (!startsInComment && (fence = openFence(lines, index))) {
+    } else if (!startsInComment && (fence = openFence(lines, index, inList))) {
       result += line;
       inIndentedCode = false;
+      if (LIST_ITEM.test(line)) inList = true;
     } else if (
       !startsInComment &&
       !inList &&
@@ -119,6 +138,8 @@ export function stripObsidianComments(content: string) {
       const scanned = scanLine(line, inComment);
       result += scanned.text;
       inComment = scanned.inComment;
+      hideRest = scanned.hideRest;
+      if (hideRest) break;
 
       if (!startsInComment && !blank) {
         inIndentedCode = false;
@@ -128,7 +149,7 @@ export function stripObsidianComments(content: string) {
     }
 
     afterBlank = blank;
-  });
+  }
 
-  return { content: result, unclosed: inComment };
+  return { content: result, unclosed: inComment || hideRest };
 }
