@@ -8,7 +8,7 @@ export class Publisher {
   constructor(private readonly plugin: SteemitPlugin) {}
 
   async generate(file: TFile): Promise<SteemitPost> {
-    const frontMatter = await this.processFrontMatter(file);
+    const frontMatter = this.getFrontMatter(file);
 
     let body = await this.plugin.app.vault.read(file);
     body = stripFrontmatter(body);
@@ -26,8 +26,8 @@ export class Publisher {
     return results;
   }
 
-  async processFrontMatter(file: TFile): Promise<FrontMatterCache> {
-    return new Promise(resolve => this.plugin.app.fileManager.processFrontMatter(file, resolve));
+  getFrontMatter(file: TFile): FrontMatterCache | undefined {
+    return this.plugin.app.metadataCache.getFileCache(file)?.frontmatter;
   }
 
   async renderDataViews(text: string, file: TFile) {
@@ -46,7 +46,7 @@ export class Publisher {
           result = result.replace(block, markdown);
         }
       } catch (err) {
-        console.log(err);
+        console.error(err);
         new Notice(
           'Unable to render dataview query. Please update the dataview plugin to the latest version.',
         );
@@ -101,7 +101,7 @@ export class Publisher {
             }
           }
         } catch (err) {
-          console.log(err);
+          console.error(err);
           continue;
         }
       }

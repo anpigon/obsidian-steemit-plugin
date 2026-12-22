@@ -84,7 +84,6 @@ export class SteemitSettingTab extends PluginSettingTab {
   display(): void {
     const { containerEl } = this;
     containerEl.empty();
-    containerEl.createEl('h2', { text: 'Steemit Settings' });
 
     this.createSetting(containerEl, {
       type: 'text',
@@ -108,7 +107,7 @@ export class SteemitSettingTab extends PluginSettingTab {
     this.createSetting(containerEl, {
       type: 'text',
       key: 'category',
-      name: 'Default Category (options)',
+      name: 'Default category (optional)',
       desc: 'Enter the category you want to post.',
       placeholder: 'ex. hive-101145',
       defaultValue: this.plugin.settings?.category,
@@ -117,7 +116,7 @@ export class SteemitSettingTab extends PluginSettingTab {
     this.createSetting(containerEl, {
       type: 'text',
       key: 'tags',
-      name: 'Default Tags (optional)',
+      name: 'Default tags (optional)',
       desc: 'Enter default tags for your posts. Separate multiple tags with commas.',
       placeholder: 'ex. steemit,hive,blog',
       defaultValue: this.plugin.settings?.tags,
@@ -126,13 +125,13 @@ export class SteemitSettingTab extends PluginSettingTab {
     this.createSetting(containerEl, {
       type: 'dropdown',
       key: 'rewardType',
-      name: 'Default Rewards',
+      name: 'Default rewards',
       desc: 'Choose your default rewards.',
       defaultValue: this.plugin.settings?.rewardType,
       choices: [
-        { value: RewardType.SP, label: 'Power Up 100%' },
+        { value: RewardType.SP, label: 'Power up 100%' },
         { value: RewardType.DEFAULT, label: 'Default (50% / 50%)' },
-        { value: RewardType.DP, label: 'Decline Payout' },
+        { value: RewardType.DP, label: 'Decline payout' },
       ],
     });
   }

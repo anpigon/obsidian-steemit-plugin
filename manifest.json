@@ -3,7 +3,7 @@
   "name": "Steemit",
   "version": "0.4.4",
   "minAppVersion": "1.4.5",
-  "description": "A plugin for publishing Obsidian documents to Steemit.",
+  "description": "Publish documents to Steemit.",
   "author": "anpigon",
   "authorUrl": "https://steemit.com/@anpigon",
   "isDesktopOnly": true,

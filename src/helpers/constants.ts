@@ -13,7 +13,7 @@ export const DEFAULT_SETTINGS: SteemitPluginSettings = {
 };
 
 export const RewardTypeOptions = [
-  { value: RewardType.SP, label: 'Power Up 100%' },
+  { value: RewardType.SP, label: 'Power up 100%' },
   { value: RewardType.DEFAULT, label: 'Default (50% / 50%)' },
-  { value: RewardType.DP, label: 'Decline Payout' },
+  { value: RewardType.DP, label: 'Decline payout' },
 ];

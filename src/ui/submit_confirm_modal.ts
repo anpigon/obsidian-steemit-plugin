@@ -38,14 +38,14 @@ export class SubmitConfirmModal extends Modal {
       );
 
       return {
-        '': 'My Blog',
-        ...(category && { [category]: 'My Blog' }),
+        '': 'My blog',
+        ...(category && { [category]: 'My blog' }),
         ...categoryOptions,
       };
     } catch (error) {
       console.error(error);
       new Notice('Error fetching community categories. Please check your settings.');
-      return { '': 'My Blog' };
+      return { '': 'My blog' };
     }
   }
 
@@ -138,9 +138,9 @@ export class SubmitConfirmModal extends Modal {
   }
 
   async onOpen() {
+    this.setTitle('Publish to Steemit');
     const { contentEl } = this;
     contentEl.classList?.add('steem-plugin');
-    contentEl.createEl('h2', { text: 'Publish to steemit' });
 
     const loading = CustomLoadingComponent(contentEl);
     try {
