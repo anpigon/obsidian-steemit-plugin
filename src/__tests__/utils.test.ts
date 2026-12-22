@@ -69,6 +69,16 @@ describe('applyPostFrontMatter', () => {
   });
 });
 
+describe('applyPostFrontMatter with list properties', () => {
+  it('keeps tags as a list when the note stores them as a list', () => {
+    const frontMatter: Record<string, unknown> = { tags: ['a', 'b'] };
+
+    applyPostFrontMatter(frontMatter, { category: '', title: '', permlink: '', tags: 'a,b, c' });
+
+    expect(frontMatter).toEqual({ tags: ['a', 'b', 'c'] });
+  });
+});
+
 describe('stripFrontmatter', () => {
   it('removes the frontmatter block', () => {
     expect(stripFrontmatter('---\ntitle: Hello\n---\nBody text')).toBe('Body text');

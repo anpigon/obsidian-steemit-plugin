@@ -72,6 +72,14 @@ export default class SteemitPlugin extends Plugin {
         throw new Error('Front Matter not found. expect a url.');
       }
 
+      const isEditing = () => view.file === file && view.getMode() === 'source';
+      const original = isEditing() ? view.editor.getValue() : await this.app.vault.read(file);
+      const assertUnchanged = (current: string) => {
+        if (current !== original) {
+          throw new Error('The note was changed during the import. Please try again.');
+        }
+      };
+
       const [, , username, permlink] = new URL(url).pathname.split('/');
       const res = await new SteemitClient().getPost(username.slice(1), permlink);
       const metadata = JSON.parse(res.json_metadata || '{}');
@@ -84,10 +92,14 @@ export default class SteemitPlugin extends Plugin {
       });
       const content = `---\n${newFrontmatter}---\n${res.body}`;
 
-      if (view.file === file && view.getMode() === 'source') {
+      if (isEditing()) {
+        assertUnchanged(view.editor.getValue());
         view.editor.setValue(content);
       } else {
-        await this.app.vault.process(file, () => content);
+        await this.app.vault.process(file, current => {
+          assertUnchanged(current);
+          return content;
+        });
       }
     } catch (ex: any) {
       console.warn(ex);

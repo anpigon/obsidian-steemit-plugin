@@ -25,7 +25,10 @@ export function applyPostFrontMatter(
   for (const key of keys) {
     const value = post[key];
     if (value) {
-      frontMatter[key] = value;
+      // 목록형 속성(tags 등)은 목록 형태를 유지한다.
+      frontMatter[key] = Array.isArray(frontMatter[key])
+        ? value.split(/[\s,]+/).filter(Boolean)
+        : value;
     } else {
       delete frontMatter[key];
     }
