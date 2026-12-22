@@ -7,7 +7,11 @@ Post directly to your Steemit from Obsidian.
 - From the plugin settings page, add your credentials
 - Make sure your Steemit user has the ability to create posts
 - Verify your settings are working from the plugin settings page
-- Use the "Publish to Steemit" command to upload the current page to your Steemit website
+- Use the "Publish current note" command to upload the current page to your Steemit website
+
+## Account and network use
+
+Publishing requires a Steemit account and its private posting key. Importing a post from a URL does not. The plugin connects to https://api.steemit.com (the Steemit API) to load the user's community list when the publish dialog opens, to publish the post (signed locally with the posting key, the key itself is not sent), and to fetch a post when importing from a URL. No telemetry is collected. A footer linking to the plugin is appended to published posts.
 
 ## Plugin Options
 

@@ -1,4 +1,4 @@
-import { FrontMatterCache } from 'obsidian';
+import type { SteemitPost } from '../types';
 
 export const frontmatterRegex = /^---\n(?:((?!---)(.|\n)*?)\n)?---(\n|$)/;
 
@@ -17,39 +17,21 @@ export function removeObsidianComments(content: string) {
   return content.replace(/^\n?%%(.+?)%%\n?$/gms, '');
 }
 
-export const removeFrontmatter = (markdownContent: string) => {
-  const frontmatterRegex = /^---\s*\n([\s\S]*?)\n---\s*\n/;
-  const match = markdownContent.match(frontmatterRegex);
-
-  if (match) {
-    // Extract frontmatter and remove it from the content
-    const frontmatterString = match[0];
-    const contentWithoutFrontmatter = markdownContent.replace(frontmatterRegex, '');
-
-    return { frontmatterString, contentWithoutFrontmatter };
-  } else {
-    // No frontmatter found
-    return { frontmatterString: '', contentWithoutFrontmatter: markdownContent };
-  }
-};
-
-// 파일 내용에서 프론트매터를 제거하는 함수
-export const extractContentBody = (fileContent: string): string => {
-  const { contentWithoutFrontmatter } = removeFrontmatter(fileContent);
-  return contentWithoutFrontmatter;
-};
-
-// 새로운 프론트매터를 생성하는 함수
-export const createNewFrontMatter = (
-  existingFrontMatter: FrontMatterCache,
-  additions: FrontMatterCache,
-): FrontMatterCache => {
-  const newFrontMatter = { ...existingFrontMatter, ...additions };
-  // 값이 없는 키 삭제
-  Object.entries(newFrontMatter).forEach(([key, value]) => {
-    if (!value) {
-      delete newFrontMatter[key];
+export function applyPostFrontMatter(
+  frontMatter: Record<string, unknown>,
+  post: Pick<SteemitPost, 'category' | 'title' | 'permlink' | 'tags'>,
+): Record<string, unknown> {
+  const keys = ['category', 'title', 'permlink', 'tags'] as const;
+  for (const key of keys) {
+    const value = post[key];
+    if (value) {
+      // 목록형 속성(tags 등)은 목록 형태를 유지한다.
+      frontMatter[key] = Array.isArray(frontMatter[key])
+        ? value.split(/[\s,]+/).filter(Boolean)
+        : value;
+    } else {
+      delete frontMatter[key];
     }
-  });
-  return newFrontMatter;
-};
+  }
+  return frontMatter;
+}
