@@ -1,6 +1,6 @@
 import { FrontMatterCache, Notice, TFile, getLinkpath } from 'obsidian';
 import type SteemitPlugin from '../main';
-import { makeDefaultPermlink, removeObsidianComments, stripFrontmatter } from './utils';
+import { makeDefaultPermlink, stripFrontmatter, stripObsidianComments } from './utils';
 import { SteemitPost } from '../types';
 
 interface DataviewWindow {
@@ -15,7 +15,11 @@ export class Publisher {
 
     let body = await this.plugin.app.vault.read(file);
     body = stripFrontmatter(body);
-    body = removeObsidianComments(body);
+    const { content, unclosed } = stripObsidianComments(body);
+    if (unclosed) {
+      new Notice('A %% comment is never closed, so everything after it is left out of the post.');
+    }
+    body = content;
     body = await this.renderDataViews(body, file);
     body = await this.renderLinksToFullPath(body, file);
 

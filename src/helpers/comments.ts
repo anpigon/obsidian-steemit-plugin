@@ -1,0 +1,134 @@
+// Removes Obsidian %% comments while leaving %% inside code untouched.
+// https://help.obsidian.md/syntax#Comments
+// When in doubt, text is treated as a comment so that private notes are not published.
+
+interface Fence {
+  marker: string;
+  indent: number;
+  quoteDepth: number;
+}
+
+const QUOTE_PREFIX = /^(?: {0,3}>[ \t]?)*/;
+const FENCE_OPEN = /^([ \t]*)((?:[-*+]|\d+[.)])[ \t]+)?(`{3,}(?=[^`]*$)|~{3,})/;
+const FENCE_CLOSE = /^([ \t]*)(`{3,}|~{3,})\s*$/;
+const LIST_ITEM = /^[ \t]*(?:(?:[-*+]|\d+[.)])(?:\s|$)|\[\^[^\]]+\]:)/;
+const INDENTED = /^(?: {4}| {0,3}\t)/;
+
+function splitQuote(line: string) {
+  const prefix = QUOTE_PREFIX.exec(line)?.[0] ?? '';
+  return { quoteDepth: prefix.split('>').length - 1, rest: line.slice(prefix.length) };
+}
+
+function closesFence(line: string, fence: Fence) {
+  const match = FENCE_CLOSE.exec(splitQuote(line).rest);
+  return (
+    !!match &&
+    match[1].length <= fence.indent + 3 &&
+    match[2][0] === fence.marker[0] &&
+    match[2].length >= fence.marker.length
+  );
+}
+
+function openFence(lines: string[], index: number): Fence | null {
+  const { quoteDepth, rest } = splitQuote(lines[index]);
+  const match = FENCE_OPEN.exec(rest.trimEnd());
+  if (!match) return null;
+
+  const [, spaces, listMarker = '', marker] = match;
+  const fence = { marker, quoteDepth, indent: spaces.length + listMarker.length };
+  // An unclosed fence runs to the end of the note only when it cannot be anything else.
+  if (!listMarker && !spaces) return fence;
+
+  for (const line of lines.slice(index + 1)) {
+    if (splitQuote(line).quoteDepth < quoteDepth) break;
+    if (closesFence(line, fence)) return fence;
+  }
+  return null;
+}
+
+// Returns the position after the closing backticks, or null if the run is not a code span.
+function findCodeSpanEnd(line: string, from: number, length: number) {
+  for (const run of line.slice(from).matchAll(/`+/g)) {
+    if (run[0].length === length) return from + run.index + length;
+  }
+  return null;
+}
+
+function scanLine(line: string, inComment: boolean) {
+  let text = '';
+  let position = 0;
+
+  while (position < line.length) {
+    if (inComment) {
+      const end = line.indexOf('%%', position);
+      if (end < 0) break;
+      position = end + 2;
+      inComment = false;
+    } else if (line.startsWith('%%', position)) {
+      position += 2;
+      inComment = true;
+    } else if (line[position] === '\\') {
+      text += line.slice(position, position + 2);
+      position += 2;
+    } else if (line[position] === '`') {
+      let next = position + 1;
+      while (line[next] === '`') next++;
+      const end = findCodeSpanEnd(line, next, next - position) ?? next;
+      text += line.slice(position, end);
+      position = end;
+    } else {
+      text += line[position];
+      position++;
+    }
+  }
+
+  return { text, inComment };
+}
+
+export function stripObsidianComments(content: string) {
+  const lines = content.split(/(?<=\n)/);
+  let result = '';
+  let inComment = false;
+  let fence: Fence | null = null;
+  let inList = false;
+  let inIndentedCode = false;
+  let afterBlank = true;
+
+  lines.forEach((line, index) => {
+    const blank = !line.trim();
+    const startsInComment = inComment;
+
+    if (fence && splitQuote(line).quoteDepth < fence.quoteDepth) fence = null;
+
+    if (fence) {
+      result += line;
+      if (closesFence(line, fence)) fence = null;
+    } else if (!startsInComment && (fence = openFence(lines, index))) {
+      result += line;
+      inIndentedCode = false;
+    } else if (
+      !startsInComment &&
+      !inList &&
+      !blank &&
+      INDENTED.test(line) &&
+      (afterBlank || inIndentedCode)
+    ) {
+      result += line;
+      inIndentedCode = true;
+    } else {
+      const scanned = scanLine(line, inComment);
+      result += scanned.text;
+      inComment = scanned.inComment;
+
+      if (!startsInComment && !blank) {
+        inIndentedCode = false;
+        if (LIST_ITEM.test(line)) inList = true;
+        else if (afterBlank && /^\S/.test(line)) inList = false;
+      }
+    }
+
+    afterBlank = blank;
+  });
+
+  return { content: result, unclosed: inComment };
+}

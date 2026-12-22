@@ -14,6 +14,7 @@ import {
 import { getCache, setCache } from './cache';
 import { DEFAULT_FOOTER } from './constants';
 import Encrypt from './encrypt';
+import { splitTags } from './utils';
 
 export interface MyCommunity {
   name: string;
@@ -23,6 +24,7 @@ export interface MyCommunity {
 }
 
 export interface SteemitContent {
+  author: string;
   category: string;
   title: string;
   permlink: string;
@@ -85,7 +87,7 @@ export class SteemitClient {
   }
 
   createTags(post: SteemitPost): string[] | undefined {
-    return post.tags?.split(/\s|,/).map(tag => tag.trim()) ?? [];
+    return splitTags(post.tags ?? '');
   }
 
   appendDefaultFooter({ body }: SteemitPost): string {
