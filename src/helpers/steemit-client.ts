@@ -34,6 +34,10 @@ export interface SteemitContent {
 
 const STEEM_RPC_SERVER_LIST = ['https://api.steemit.com'];
 
+// `data` is often an object with request ids, which says nothing to the user.
+const toError = ({ error: { data, message } }: SteemitRPCError) =>
+  new Error(typeof data === 'string' && data ? data : message);
+
 export class SteemitClient {
   private readonly client: Client;
 
@@ -50,7 +54,7 @@ export class SteemitClient {
   }
 
   async getMyCommunities() {
-    const key = `getMyCommunities`;
+    const key = `getMyCommunities:${this.username}`;
     const cached = getCache<MyCommunity[]>(key);
     if (cached) return cached;
 
@@ -74,8 +78,7 @@ export class SteemitClient {
     });
     const json = JSON.parse(response) as SteemitRPCError | SteemitRPCAllSubscriptions;
     if ('error' in json) {
-      const error = json.error;
-      throw new Error(error.data ?? error.message);
+      throw toError(json);
     }
     const { result } = json;
     return result?.map<MyCommunity>(([name, title, role, context]) => ({
@@ -100,7 +103,7 @@ export class SteemitClient {
     });
     const json = JSON.parse(response) as SteemitRPCError | { result: Authorities[] };
     if ('error' in json) {
-      throw new Error(json.error.data ?? json.error.message);
+      throw toError(json);
     }
     return json.result[0] ?? null;
   }

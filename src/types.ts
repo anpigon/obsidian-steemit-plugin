@@ -55,17 +55,7 @@ export interface SteemitRPCError {
   error: {
     code: number;
     message: string;
-    data: string;
-  };
-}
-
-export interface SteemitRPCError {
-  id: number;
-  jsonrpc: string;
-  error: {
-    code: number;
-    message: string;
-    data: string;
+    data?: unknown;
   };
 }
 
