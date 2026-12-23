@@ -1,10 +1,42 @@
 import { FrontMatterCache, Notice, TFile, getLinkpath } from 'obsidian';
 import type SteemitPlugin from '../main';
 import { makeDefaultPermlink, stripFrontmatter, stripObsidianComments } from './utils';
+import { stripValueComments } from './dataview';
 import { SteemitPost } from '../types';
 
+type DataviewResult =
+  | { type: 'list'; values: unknown[] }
+  | { type: 'table'; headers: string[]; values: unknown[][] }
+  | { type: 'task'; values: unknown }
+  | { type: 'calendar'; values: unknown };
+
+interface DataviewApi {
+  tryQuery(query: string, originFile: string): Promise<DataviewResult>;
+  markdownList(values: unknown[]): string;
+  markdownTable(headers: string[], values: unknown[][]): string;
+  markdownTaskList(values: unknown): string;
+}
+
 interface DataviewWindow {
-  DataviewAPI?: { tryQueryMarkdown(query: string, originFile: string): Promise<string> };
+  DataviewAPI?: DataviewApi;
+}
+
+// Values are cleaned before rendering: a marker inside a rendered row can pair with another value's.
+async function queryMarkdown(dataview: DataviewApi, query: string, originFile: string) {
+  const result = await dataview.tryQuery(query, originFile);
+  switch (result.type) {
+    case 'list':
+      return dataview.markdownList(stripValueComments(result.values));
+    case 'table':
+      return dataview.markdownTable(
+        stripValueComments(result.headers),
+        stripValueComments(result.values),
+      );
+    case 'task':
+      return dataview.markdownTaskList(stripValueComments(result.values));
+    default:
+      throw new Error(`A ${result.type} query cannot be written as markdown.`);
+  }
 }
 
 export class Publisher {
@@ -53,7 +85,7 @@ export class Publisher {
         const query = queryBlock[1];
         const dataview = (window as DataviewWindow).DataviewAPI;
         if (dataview) {
-          const markdown = await dataview.tryQueryMarkdown(query, file.path);
+          const markdown = await queryMarkdown(dataview, query, file.path);
           const { content } = stripObsidianComments(markdown);
           result = result.replace(block, () => content);
         }

@@ -49,11 +49,27 @@ describe('Publisher.generate with Dataview and links', () => {
   const dataviewWindow = window as unknown as { DataviewAPI?: object };
   const price = "$$5 $& $1 $` $'";
 
+  beforeEach(() => mockNotice.mockClear());
   afterEach(() => delete dataviewWindow.DataviewAPI);
 
   function dataview(markdown: string) {
-    dataviewWindow.DataviewAPI = { tryQueryMarkdown: async () => markdown };
+    stubDataview({ type: 'list', values: [markdown] });
   }
+
+  function stubDataview(result: { type: string; headers?: string[]; values: unknown }) {
+    const api = {
+      tryQuery: async () => result,
+      markdownList: jest.fn((values: unknown[]) => values.join('\n')),
+      markdownTable: jest.fn((headers: string[], values: unknown[][]) =>
+        [headers, ...values].map(row => row.join(' | ')).join('\n'),
+      ),
+      markdownTaskList: jest.fn((values: unknown) => 'tasks'),
+    };
+    dataviewWindow.DataviewAPI = api;
+    return api;
+  }
+
+  const query = '```dataview\nLIST\n```';
 
   function generateLinked(note: string, linkedFrontMatter?: object | null) {
     const linked = linkedFrontMatter === null ? null : { extension: 'md' };
@@ -81,6 +97,87 @@ describe('Publisher.generate with Dataview and links', () => {
     dataview('shown %%private%% text');
     const result = await generate('```dataview\nLIST\n```\nafter');
     expect(result.body).toBe('shown  text\nafter');
+  });
+
+  it('does not pair a stray marker with a memo in another cell of the row', async () => {
+    stubDataview({
+      type: 'table',
+      headers: ['status', 'note%%h%%'],
+      values: [
+        ['draft%%', 'shown %%MEMO%% rest'],
+        ['%%unclosed', 'kept'],
+      ],
+    });
+    const result = await generate(`${query}\nafter`);
+    expect(result.body).toBe('status | note\ndraft | shown  rest\n | kept\nafter');
+  });
+
+  it('keeps later items when an item has a stray or unclosed marker', async () => {
+    stubDataview({ type: 'list', values: ['a%%', '%%\nb', '    d%%', 'c'] });
+    const result = await generate(query);
+    expect(result.body).toBe('a\n\n    d\nc');
+  });
+
+  it('cleans nested arrays and grouped tasks without changing the source', async () => {
+    const values = [
+      {
+        key: 'group %%g%%',
+        rows: [{ text: 'task %%t%%', visual: 'v%%', children: [{ text: '%%c%%child' }] }],
+      },
+      [['deep %%d%%', 1, null]],
+    ];
+    const before = JSON.parse(JSON.stringify(values)) as unknown;
+    const api = stubDataview({ type: 'task', values });
+    await generate(query);
+
+    expect(api.markdownTaskList).toHaveBeenCalledWith([
+      { key: 'group ', rows: [{ text: 'task ', visual: 'v', children: [{ text: 'child' }] }] },
+      [['deep ', 1, null]],
+    ]);
+    expect(values).toEqual(before);
+  });
+
+  it('copies list pairs, passes other objects through and survives shared values', async () => {
+    class ListPair {
+      readonly $widget = 'dataview:list-pair';
+      constructor(
+        public key: unknown,
+        public value: unknown,
+      ) {}
+      markdown() {
+        return `${this.key}: ${this.value}`;
+      }
+    }
+    const date = new Date(0);
+    const pair = new ListPair('k %%x%%', ['v %%y%%']);
+    const cycle: unknown[] = ['%%z%%c'];
+    cycle.push(cycle);
+    const api = stubDataview({ type: 'list', values: [pair, pair, date, cycle] });
+    await generate(query);
+
+    const [copy, again, sameDate, copiedCycle] = api.markdownList.mock.calls[0][0] as [
+      ListPair,
+      ListPair,
+      Date,
+      unknown[],
+    ];
+    expect(copy).toBeInstanceOf(ListPair);
+    expect(copy).not.toBe(pair);
+    expect([copy.key, copy.value]).toEqual(['k ', ['v ']]);
+    expect(again).toBe(copy);
+    expect(sameDate).toBe(date);
+    expect(copiedCycle[0]).toBe('c');
+    expect(copiedCycle[1]).toBe(copiedCycle);
+    expect([pair.key, pair.value, cycle[0]]).toEqual(['k %%x%%', ['v %%y%%'], '%%z%%c']);
+  });
+
+  it('leaves a calendar block as it is and tells the user', async () => {
+    const log = jest.spyOn(console, 'error').mockImplementation(() => {});
+    stubDataview({ type: 'calendar', values: [] });
+    const result = await generate(query);
+    expect(result.body).toBe(query);
+    expect(mockNotice).toHaveBeenCalledWith(expect.stringContaining('dataview'));
+    log.mockRestore();
   });
 
   it.each([
