@@ -1,6 +1,9 @@
 import type { SteemitPost } from '../types';
+import { stripObsidianComments } from './comments';
 
-export const frontmatterRegex = /^---\n(?:((?!---)(.|\n)*?)\n)?---(\n|$)/;
+export { stripObsidianComments };
+
+export const frontmatterRegex = /^---\r?\n(?:(?!---)[\s\S]*?\r?\n)?---(\r?\n|$)/;
 
 export function makeDefaultPermlink() {
   return new Date()
@@ -14,7 +17,27 @@ export function stripFrontmatter(content: string) {
 }
 
 export function removeObsidianComments(content: string) {
-  return content.replace(/^\n?%%(.+?)%%\n?$/gms, '');
+  return stripObsidianComments(content).content;
+}
+
+export function splitTags(tags: string) {
+  return tags.split(/[\s,]+/).filter(Boolean);
+}
+
+// Reads /@author/permlink and /category/@author/permlink.
+export function parseSteemitUrl(url: string) {
+  let parsed: URL;
+  try {
+    parsed = new URL(url.trim());
+  } catch {
+    return null;
+  }
+
+  const segments = parsed.pathname.split('/').filter(Boolean);
+  const at = segments.findIndex(segment => segment.startsWith('@'));
+  if (at < 0 || at > 1 || segments.length !== at + 2 || segments[at].length < 2) return null;
+
+  return { author: segments[at].slice(1), permlink: segments[at + 1] };
 }
 
 export function applyPostFrontMatter(
@@ -26,9 +49,7 @@ export function applyPostFrontMatter(
     const value = post[key];
     if (value) {
       // 목록형 속성(tags 등)은 목록 형태를 유지한다.
-      frontMatter[key] = Array.isArray(frontMatter[key])
-        ? value.split(/[\s,]+/).filter(Boolean)
-        : value;
+      frontMatter[key] = Array.isArray(frontMatter[key]) ? splitTags(value) : value;
     } else {
       delete frontMatter[key];
     }

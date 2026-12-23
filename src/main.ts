@@ -2,7 +2,7 @@ import { FrontMatterCache, MarkdownView, Notice, Plugin, stringifyYaml, TFile } 
 
 import { Publisher } from './helpers/publisher';
 import { SteemitClient } from './helpers/steemit-client';
-import { applyPostFrontMatter } from './helpers/utils';
+import { applyPostFrontMatter, parseSteemitUrl } from './helpers/utils';
 import { DEFAULT_SETTINGS, SteemitSettingTab } from './settings';
 import { SteemitPluginSettings, SteemitPost, SteemitPostOptions } from './types';
 import { SubmitConfirmModal } from './ui/submit_confirm_modal';
@@ -69,6 +69,11 @@ export default class SteemitPlugin extends Plugin {
         throw new Error('Front Matter not found. expect a url.');
       }
 
+      const target = parseSteemitUrl(url);
+      if (!target) {
+        throw new Error('Could not read the author and permlink from the url.');
+      }
+
       const isEditing = () => view.file === file && view.getMode() === 'source';
       const original = isEditing() ? view.editor.getValue() : await this.app.vault.read(file);
       const assertUnchanged = (current: string) => {
@@ -77,8 +82,11 @@ export default class SteemitPlugin extends Plugin {
         }
       };
 
-      const [, , username, permlink] = new URL(url).pathname.split('/');
-      const res = await new SteemitClient().getPost(username.slice(1), permlink);
+      const res = await new SteemitClient().getPost(target.author, target.permlink);
+      // The API answers with empty fields, not an error, when there is no such post.
+      if (!res?.author || !res.permlink) {
+        throw new Error('Post not found. The note was not changed.');
+      }
       const metadata = JSON.parse(res.json_metadata || '{}') as { tags?: string[] };
       const newFrontmatter = stringifyYaml({
         ...frontmatter,

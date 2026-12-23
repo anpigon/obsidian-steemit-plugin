@@ -1,4 +1,9 @@
-import { applyPostFrontMatter, removeObsidianComments, stripFrontmatter } from '../helpers/utils';
+import {
+  applyPostFrontMatter,
+  parseSteemitUrl,
+  removeObsidianComments,
+  stripFrontmatter,
+} from '../helpers/utils';
 
 describe('applyPostFrontMatter', () => {
   it('sets category, title, permlink and tags from the post', () => {
@@ -99,5 +104,39 @@ describe('removeObsidianComments', () => {
 
   it('leaves text without comments unchanged', () => {
     expect(removeObsidianComments('Hello world')).toBe('Hello world');
+  });
+});
+
+describe('stripFrontmatter with CRLF line endings', () => {
+  it('removes the frontmatter block', () => {
+    expect(stripFrontmatter('---\r\ntitle: Hello\r\n---\r\nBody\r\ntext')).toBe('Body\r\ntext');
+  });
+
+  it('removes an empty frontmatter block and keeps a later horizontal rule', () => {
+    expect(stripFrontmatter('---\r\n---\r\nBody\r\n---\r\nmore')).toBe('Body\r\n---\r\nmore');
+  });
+});
+
+describe('parseSteemitUrl', () => {
+  it.each([
+    'https://steemit.com/kr/@author/my-post',
+    'https://steemit.com/@author/my-post',
+    'https://steemit.com/@author/my-post/',
+    'https://steemit.com/kr/@author/my-post?sort=new#comments',
+    ' https://steemit.com/@author/my-post ',
+  ])('reads the author and permlink from %j', url => {
+    expect(parseSteemitUrl(url)).toEqual({ author: 'author', permlink: 'my-post' });
+  });
+
+  it.each([
+    '',
+    'not a url',
+    'https://steemit.com/@author',
+    'https://steemit.com/kr/author/my-post',
+    'https://steemit.com/@/my-post',
+    'https://steemit.com/a/b/@author/my-post',
+    'https://steemit.com/@author/my-post/extra',
+  ])('rejects %j', url => {
+    expect(parseSteemitUrl(url)).toBeNull();
   });
 });
