@@ -1,7 +1,7 @@
 import { App, Notice, PluginSettingTab, Setting } from 'obsidian';
 import SteemitPlugin from './main';
+import { EnterResult } from './helpers/key-store';
 import { RewardType, SteemitPluginSettings } from './types';
-import Encrypt from './helpers/encrypt';
 
 export const DEFAULT_SETTINGS: SteemitPluginSettings = {
   category: '',
@@ -12,15 +12,23 @@ export const DEFAULT_SETTINGS: SteemitPluginSettings = {
   tags: '',
 };
 
+const KEY_RESULTS: Record<EnterResult, string> = {
+  saved: "Saved in Obsidian's Keychain.",
+  invalid: 'That is not a Steem private key. Enter the posting key, not the master password.',
+  unknown: 'Not saved: could not confirm the key. Check the username and your connection.',
+  'not-posting': 'Not saved: that is not a posting key.',
+};
+
+type TextSettingKey = 'category' | 'username' | 'tags' | 'rewardType';
+
 interface CreateSettingArgs {
   type: 'text' | 'dropdown';
-  key: keyof SteemitPluginSettings;
+  key: TextSettingKey;
   name: string;
   desc: string;
   placeholder?: string;
   choices?: { value: string; label: string }[];
   defaultValue?: string;
-  isSecret?: boolean;
 }
 
 export class SteemitSettingTab extends PluginSettingTab {
@@ -31,10 +39,7 @@ export class SteemitSettingTab extends PluginSettingTab {
     super(app, plugin);
   }
 
-  async saveSettings(
-    name: keyof SteemitPluginSettings,
-    value: SteemitPluginSettings[keyof SteemitPluginSettings],
-  ) {
+  async saveSettings(name: TextSettingKey, value: string) {
     if (this.plugin.settings && this.plugin.settings[name] !== value) {
       this.plugin.settings[name] = value as RewardType;
       try {
@@ -48,7 +53,7 @@ export class SteemitSettingTab extends PluginSettingTab {
 
   createSetting(
     containerEl: HTMLElement,
-    { type, key, name, desc, placeholder, choices, defaultValue, isSecret }: CreateSettingArgs,
+    { type, key, name, desc, placeholder, choices, defaultValue }: CreateSettingArgs,
   ) {
     const setting = new Setting(containerEl).setName(name);
 
@@ -58,15 +63,9 @@ export class SteemitSettingTab extends PluginSettingTab {
 
     if (type === 'text') {
       setting.addText(text => {
-        if (isSecret) text.inputEl.type = 'password';
         if (placeholder) text.setPlaceholder(placeholder);
         text.setValue(this.plugin.settings?.[key] || '');
-        text.onChange(async value => {
-          if (isSecret && value && !Encrypt.isEncrypted(value)) {
-            value = Encrypt.encryptString(value);
-          }
-          await this.saveSettings(key, value);
-        });
+        text.onChange(value => this.saveSettings(key, value));
       });
     } else if (type === 'dropdown') {
       setting.addDropdown(cb => {
@@ -77,6 +76,43 @@ export class SteemitSettingTab extends PluginSettingTab {
         cb.onChange(value => this.saveSettings(key, value));
       });
     }
+  }
+
+  /** The stored key is never shown: the box is for entering a new one. */
+  createKeySetting(containerEl: HTMLElement) {
+    let value = '';
+    const status = this.plugin.keys.inKeychain()
+      ? "Saved in Obsidian's Keychain."
+      : this.plugin.settings?.password
+        ? 'Stored in data.json, the old way.'
+        : 'Not set.';
+
+    new Setting(containerEl)
+      .setName('Posting key')
+      .setDesc(
+        `${status} Enter your private posting key and select Save. It is kept in Obsidian's Keychain, where other plugins in this vault can read it.`,
+      )
+      .addText(text => {
+        text.inputEl.type = 'password';
+        text.setPlaceholder('New posting key').onChange(input => {
+          value = input;
+        });
+      })
+      .addButton(button =>
+        button.setButtonText('Save').onClick(async () => {
+          button.setDisabled(true);
+          try {
+            const result = await this.plugin.keys.enterKey(value);
+            new Notice(KEY_RESULTS[result]);
+            if (result === 'saved') this.display();
+          } catch (error) {
+            console.warn('Steemit: could not save the key.', error);
+            new Notice('Could not save the key.');
+          } finally {
+            button.setDisabled(false);
+          }
+        }),
+      );
   }
 
   display(): void {
@@ -92,15 +128,7 @@ export class SteemitSettingTab extends PluginSettingTab {
       defaultValue: this.plugin.settings?.username,
     });
 
-    this.createSetting(containerEl, {
-      type: 'text',
-      isSecret: true,
-      key: 'password',
-      name: 'Password',
-      desc: 'Enter your Steemit password (your Steemit privateKey for post).',
-      placeholder: 'Your password',
-      defaultValue: this.plugin.settings?.password,
-    });
+    this.createKeySetting(containerEl);
 
     this.createSetting(containerEl, {
       type: 'text',

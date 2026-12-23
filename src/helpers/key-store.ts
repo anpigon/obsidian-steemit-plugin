@@ -1,0 +1,240 @@
+import { PrivateKey } from 'dsteem/lib/crypto';
+
+import Encrypt from './encrypt';
+
+export interface Authorities {
+  owner: { key_auths: [string, number][] };
+  active: { key_auths: [string, number][] };
+  posting: { key_auths: [string, number][] };
+  memo_key: string;
+}
+
+export interface KeySettings {
+  username: string;
+  password: string;
+  secretName?: string;
+  keyNoticeShown?: boolean;
+}
+
+export interface KeyStoreDeps {
+  settings: () => KeySettings;
+  /** Re-reads data.json and changes only the given fields. */
+  update: (patch: Partial<KeySettings>, expectedPassword?: string) => Promise<boolean>;
+  secrets: {
+    getSecret(id: string): string | null;
+    setSecret(id: string, secret: string): void;
+  };
+  loadMarker: () => unknown;
+  saveMarker: (marker: unknown) => void;
+  startedAt: number;
+  lookupAccount: (username: string) => Promise<Authorities | null>;
+  notify: (message: string) => void;
+}
+
+export type EnterResult = 'saved' | 'invalid' | 'unknown' | 'not-posting';
+
+export const MESSAGES = {
+  advice:
+    'Steemit: older versions kept your key in data.json inside this vault. Copies may remain in backups, sync history or git. If this vault was ever in a public repository or shared with someone, change your posting key.',
+  removed:
+    "Steemit: your posting key is now in Obsidian's Keychain, and the old copy was removed from data.json. Add the key again on your other devices.",
+  enterAgain:
+    'Steemit: there is no posting key on this device. Add it again in the plugin settings.',
+  reEnter:
+    'Steemit: the stored value cannot be read as a Steem key. Enter your posting key again in the plugin settings.',
+  offline:
+    'Steemit: could not reach Steem to check your key. It stays where it was and is checked next time.',
+  noUsername: 'Steemit: set your username so that your key can be checked. It stays where it was.',
+  noAccount:
+    'Steemit: no Steem account has this username, so your key was not checked. It stays where it was.',
+  noMatch: 'Steemit: the stored key does not belong to this account, so it was not moved.',
+  notPosting:
+    'Steemit: WARNING. The stored key is not a posting key. An active or owner key can move your funds. If it may have been exposed, change it, and enter your posting key in the plugin settings.',
+  differs:
+    'Steemit: data.json holds a key that differs from the one on this device, perhaps written by another device. This device keeps its own key. If you changed your posting key, enter the new one in the plugin settings.',
+};
+
+const SECRET_NAME = 'steemit-posting-key';
+
+/** Kept in local storage, so it describes this device only. It never holds a key. */
+interface Marker {
+  name: string;
+  publicKey: string;
+  /** Start time of the app window that stored the secret. */
+  origin: number;
+  /** Public key of an old value that the user replaced with this secret. */
+  replaces?: string;
+}
+
+const UNREADABLE = 'unreadable';
+
+export function publicKeyOf(wif: string): string | null {
+  try {
+    return PrivateKey.fromString(wif).createPublic().toString();
+  } catch {
+    return null;
+  }
+}
+
+/** Reads a value the way 0.4.x did: decrypt it, or else take it as it is. */
+export function decodeLegacy(value: string): string {
+  if (!value.includes(':')) return value;
+  try {
+    return Encrypt.decryptString(value);
+  } catch {
+    return value;
+  }
+}
+
+/** An owner or active key counts as such even when it can also post. */
+function keyRole(publicKey: string, account: Authorities): 'posting' | 'notPosting' | 'noMatch' {
+  const has = ({ key_auths }: Authorities['posting']) => key_auths.some(([k]) => k === publicKey);
+  if (has(account.owner) || has(account.active)) return 'notPosting';
+  if (has(account.posting)) return 'posting';
+  return account.memo_key === publicKey ? 'notPosting' : 'noMatch';
+}
+
+export class KeyStore {
+  private queue: Promise<unknown> = Promise.resolve();
+
+  constructor(private readonly deps: KeyStoreDeps) {}
+
+  /** Moves or removes the old value as far as that is safe now. */
+  sync(): Promise<void> {
+    return this.serialize(() => this.migrate());
+  }
+
+  /** The key to sign with. */
+  getKey(): string | null {
+    const legacy = this.deps.settings().password;
+    const decoded = legacy ? decodeLegacy(legacy) : '';
+    return this.ownSecret()?.key ?? (publicKeyOf(decoded) ? decoded : null);
+  }
+
+  inKeychain(): boolean {
+    return this.ownSecret() !== null;
+  }
+
+  /** Stores a key that the user typed, only when it is confirmed to be a posting key. */
+  enterKey(value: string): Promise<EnterResult> {
+    return this.serialize(async () => {
+      const key = value.trim();
+      const publicKey = publicKeyOf(key);
+      if (!publicKey) return 'invalid';
+      const role = await this.check(publicKey);
+      if (role === 'notPosting') return 'not-posting';
+      if (role !== 'posting') return 'unknown';
+      await this.store(key, publicKey);
+      return 'saved';
+    });
+  }
+
+  private serialize<T>(task: () => Promise<T>): Promise<T> {
+    const result = this.queue.then(task);
+    this.queue = result.catch(() => undefined);
+    return result;
+  }
+
+  private readMarker(): Marker | null {
+    const marker = this.deps.loadMarker() as Partial<Marker> | null | undefined;
+    return marker?.name && marker.publicKey ? (marker as Marker) : null;
+  }
+
+  /**
+   * The secret that belongs to this plugin on this device. A secret that someone else put under
+   * the same name does not count while there is an old value that says otherwise.
+   */
+  private ownSecret() {
+    const { password: legacy, secretName } = this.deps.settings();
+    const marker = this.readMarker();
+    const name = marker?.name ?? secretName;
+    const key = name ? this.deps.secrets.getSecret(name) : null;
+    const publicKey = key ? publicKeyOf(key) : null;
+    if (!name || !key || !publicKey) return null;
+    const written = marker?.publicKey === publicKey;
+    if (!written && legacy && publicKeyOf(decodeLegacy(legacy)) !== publicKey) return null;
+    return { name, key, publicKey, marker: written ? marker : null };
+  }
+
+  private async migrate(): Promise<void> {
+    const { deps } = this;
+    const { password: legacy, secretName, keyNoticeShown } = deps.settings();
+    const secret = this.ownSecret();
+
+    if (!legacy) {
+      if (secretName && !secret) deps.notify(MESSAGES.enterAgain);
+      return;
+    }
+
+    if (!keyNoticeShown) {
+      deps.notify(MESSAGES.advice);
+      await deps.update({ keyNoticeShown: true });
+    }
+
+    const decoded = decodeLegacy(legacy);
+    const legacyPublicKey = publicKeyOf(decoded);
+
+    if (secret) {
+      const { name, publicKey, marker } = secret;
+      const replaced = marker?.replaces === (legacyPublicKey ?? UNREADABLE);
+      if (legacyPublicKey !== publicKey && !replaced) {
+        deps.notify(MESSAGES.differs);
+      } else if (!marker) {
+        deps.saveMarker({ name, publicKey, origin: deps.startedAt });
+      } else if (marker.origin !== deps.startedAt) {
+        // The app has restarted since the key was stored, so it was read back from disk.
+        if (await deps.update({ password: '' }, legacy)) {
+          deps.saveMarker({ name, publicKey, origin: marker.origin });
+          deps.notify(MESSAGES.removed);
+        }
+      }
+      return;
+    }
+
+    if (!legacyPublicKey) {
+      deps.notify(MESSAGES.reEnter);
+      return;
+    }
+
+    const role = await this.check(legacyPublicKey);
+    if (role === 'posting') await this.store(decoded, legacyPublicKey);
+    else deps.notify(MESSAGES[role]);
+  }
+
+  private async check(publicKey: string) {
+    const username = this.deps.settings().username.trim();
+    if (!username) return 'noUsername';
+    try {
+      const account = await this.deps.lookupAccount(username);
+      return account ? keyRole(publicKey, account) : 'noAccount';
+    } catch {
+      return 'offline';
+    }
+  }
+
+  private async store(key: string, publicKey: string) {
+    const { secrets } = this.deps;
+    const { password: legacy } = this.deps.settings();
+    const marker = this.readMarker();
+
+    // Secrets cannot be deleted, so reuse the one this device wrote. Never overwrite another.
+    const own =
+      marker && publicKeyOf(secrets.getSecret(marker.name) ?? '') === marker.publicKey
+        ? marker.name
+        : null;
+    let name = own ?? SECRET_NAME;
+    for (let i = 2; !own && ![null, '', key].includes(secrets.getSecret(name)); i++) {
+      name = `${SECRET_NAME}-${i}`;
+    }
+
+    const legacyPublicKey = legacy ? publicKeyOf(decodeLegacy(legacy)) : publicKey;
+    secrets.setSecret(name, key);
+    this.deps.saveMarker({
+      name,
+      publicKey,
+      origin: this.deps.startedAt,
+      replaces: legacyPublicKey === publicKey ? undefined : (legacyPublicKey ?? UNREADABLE),
+    });
+    await this.deps.update({ secretName: name });
+  }
+}

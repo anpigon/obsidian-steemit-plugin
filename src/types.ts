@@ -18,7 +18,11 @@ export enum RewardType {
 export interface SteemitPluginSettings {
   category: string;
   username: string;
+  /** 0.4.x stored the key here. Emptied once it is confirmed to be in the Keychain. */
   password: string;
+  /** Name of the secret that holds the posting key. */
+  secretName?: string;
+  keyNoticeShown?: boolean;
   appName: string;
   rewardType: RewardType;
   tags: string;

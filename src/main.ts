@@ -1,5 +1,6 @@
 import { FrontMatterCache, MarkdownView, Notice, Plugin, stringifyYaml, TFile } from 'obsidian';
 
+import { KeyStore } from './helpers/key-store';
 import { Publisher } from './helpers/publisher';
 import { SteemitClient } from './helpers/steemit-client';
 import { applyPostFrontMatter, parseSteemitUrl } from './helpers/utils';
@@ -10,6 +11,27 @@ export default class SteemitPlugin extends Plugin {
   settings?: SteemitPluginSettings;
   readonly appName = `${this.manifest.id}/${this.manifest.version}`;
   client?: SteemitClient;
+
+  readonly keys = new KeyStore({
+    settings: () => this.settings ?? DEFAULT_SETTINGS,
+    update: async (patch, expectedPassword) => {
+      const stored = (await this.loadData()) as Partial<SteemitPluginSettings> | null;
+      if (expectedPassword !== undefined && stored?.password !== expectedPassword) return false;
+      await this.saveData({ ...(stored ?? this.settings), ...patch });
+      Object.assign(this.settings ?? {}, patch);
+      return true;
+    },
+    secrets: {
+      getSecret: id => this.app.secretStorage.getSecret(id),
+      setSecret: (id, secret) => this.app.secretStorage.setSecret(id, secret),
+    },
+    loadMarker: () => this.app.loadLocalStorage('steemit-key-marker') as unknown,
+    saveMarker: marker => this.app.saveLocalStorage('steemit-key-marker', marker),
+    startedAt: performance.timeOrigin,
+    lookupAccount: username => this.lookupAccount(username),
+    // Stays until clicked: these ask the user to act.
+    notify: message => new Notice(message, 0),
+  });
 
   async onload() {
     await this.loadSettings();
@@ -47,7 +69,27 @@ export default class SteemitPlugin extends Plugin {
     // This adds a settings tab so the user can configure various aspects of the plugin
     this.addSettingTab(new SteemitSettingTab(this.app, this));
 
-    this.client = new SteemitClient(this.settings?.username, this.settings?.password, this.appName);
+    this.client = new SteemitClient(this.settings?.username, '', this.appName);
+
+    this.app.workspace.onLayoutReady(() => void this.syncKey());
+  }
+
+  /** data.json was changed by another device or program. */
+  async onExternalSettingsChange() {
+    await this.loadSettings();
+    await this.syncKey();
+  }
+
+  lookupAccount(username: string) {
+    return new SteemitClient().getAccount(username);
+  }
+
+  private async syncKey() {
+    try {
+      await this.keys.sync();
+    } catch (error) {
+      console.warn('Steemit: could not check the stored key.', error);
+    }
   }
 
   async loadSettings() {
@@ -114,9 +156,9 @@ export default class SteemitPlugin extends Plugin {
 
   async publishSteemit(file: TFile) {
     try {
-      // check username and password
-      if (!this.settings || !this.settings.username || !this.settings.password) {
-        throw Error('Your steemit username or password is invalid.');
+      const postingKey = this.keys.getKey();
+      if (!this.settings?.username || !postingKey) {
+        throw Error('Set your Steemit username and posting key in the plugin settings.');
       }
 
       const post = await new Publisher(this).generate(file);
@@ -124,7 +166,7 @@ export default class SteemitPlugin extends Plugin {
         throw new Error('Content is empty.');
       }
 
-      this.client = new SteemitClient(this.settings.username, this.settings.password);
+      this.client = new SteemitClient(this.settings.username, postingKey);
 
       new SubmitConfirmModal(this, post, (post, postOptions) => {
         void this.publishAndUpdate(post, postOptions, file);
