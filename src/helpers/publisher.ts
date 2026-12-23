@@ -54,7 +54,8 @@ export class Publisher {
         const dataview = (window as DataviewWindow).DataviewAPI;
         if (dataview) {
           const markdown = await dataview.tryQueryMarkdown(query, file.path);
-          result = result.replace(block, markdown);
+          const { content } = stripObsidianComments(markdown);
+          result = result.replace(block, () => content);
         }
       } catch (err) {
         console.error(err);
@@ -92,23 +93,24 @@ export class Publisher {
           );
           if (!linkedFile) {
             // 내부 파일 링크가 없는 경우 prettyName만 표시한다.
-            result = result.replace(linkMatch, prettyName);
+            result = result.replace(linkMatch, () => prettyName);
           }
           if (linkedFile?.extension === 'md') {
             const frontmatter = this.plugin.app.metadataCache.getFileCache(linkedFile)?.frontmatter;
             if (frontmatter && 'permlink' in frontmatter) {
               const { permlink, title, url } = frontmatter;
               if (url) {
-                result = result.replace(linkMatch, `[${title || prettyName}](${url})`);
+                result = result.replace(linkMatch, () => `[${title || prettyName}](${url})`);
               } else {
                 result = result.replace(
                   linkMatch,
-                  `[${title || prettyName}](/@${this.plugin.settings?.username ?? ''}/${permlink})`,
+                  () =>
+                    `[${title || prettyName}](/@${this.plugin.settings?.username ?? ''}/${permlink})`,
                 );
               }
             } else {
               // 내부 파일 링크가 tistoryPostUrl이 없는 경우 prettyName만 표시한다.
-              result = result.replace(linkMatch, prettyName);
+              result = result.replace(linkMatch, () => prettyName);
             }
           }
         } catch (err) {

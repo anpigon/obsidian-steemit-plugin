@@ -5,6 +5,10 @@ import { RewardType, SteemitPost, SteemitPostOptions } from '../types';
 import CustomLoadingComponent from './loading_component';
 import { RewardTypeOptions } from '../helpers/constants';
 
+// A plain tag posts to the user's own blog, a community does not.
+const categoryLabel = (category: string) =>
+  /^hive-\d+$/.test(category) ? category : `My blog (${category})`;
+
 export class SubmitConfirmModal extends Modal {
   private postOptions: SteemitPostOptions = {
     rewardType: RewardType.DEFAULT,
@@ -28,6 +32,9 @@ export class SubmitConfirmModal extends Modal {
 
   // 커뮤니티 카테고리를 가져온다.
   async getCommunityCategories(category?: string) {
+    // The post goes to the current category, so it is always offered.
+    const current = category ? { [category]: categoryLabel(category) } : {};
+
     try {
       const myCommunities = await this.plugin.client?.getMyCommunities();
       const categoryOptions = myCommunities?.reduce<Record<string, string>>(
@@ -37,13 +44,13 @@ export class SubmitConfirmModal extends Modal {
 
       return {
         '': 'My blog',
-        ...(category && { [category]: 'My blog' }),
+        ...current,
         ...categoryOptions,
       };
     } catch (error) {
       console.error(error);
       new Notice('Error fetching community categories. Please check your settings.');
-      return { '': 'My blog' };
+      return { '': 'My blog', ...current };
     }
   }
 
