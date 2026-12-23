@@ -8,7 +8,7 @@ Version 0.5.0, checked on 2026-12-23. Community plugin by anpigon, MIT license. 
 - Publish from your note: Run one command, check the details, press Publish.
 - Pick a community: Post to your blog or to a community you subscribe to. A category set in the note or in settings is used as is.
 - Tags and rewards: Set defaults once. Choose 50/50, 100% Power Up, or decline payout.
-- Comments stay out: %% comments %% are not published.
+- Comments stay out: %% comments %% are not published, except inside code.
 - Properties are settings: title, tags, category and permlink are read from the note and written back after publishing.
 - Links that keep working: A wikilink to a note you have published becomes a Steemit link.
 - Dataview results: With Dataview installed, queries are published as their results.

@@ -138,6 +138,8 @@ function demo(root) {
     root.querySelectorAll('[data-title]').forEach(el => (el.textContent = field('title').value));
     root.querySelectorAll('[data-tags]').forEach(el => (el.textContent = field('tags').value));
     root.querySelectorAll('[data-permlink]').forEach(el => (el.textContent = field('permlink').value));
+    // A post to your own blog has no category, so the plugin writes none into the note.
+    root.querySelector('[data-category]').hidden = field('community').selectedIndex === 0;
     status.textContent = rail[index].dataset.say;
     error.textContent = '';
     if (focus) steps[index].querySelector('.btn-primary').focus({ preventScroll: true });
@@ -168,7 +170,8 @@ function cut(section) {
   const track = section.querySelector('.cut-track');
   const before = section.querySelector('.cut-before');
   const tag = section.querySelector('.cut-tag');
-  const roomy = matchMedia('(min-height: 560px)');
+  const content = section.querySelector('.cut-pin > .wrap');
+  let width = innerWidth;
   let queued = false;
 
   function draw(p) {
@@ -184,15 +187,25 @@ function cut(section) {
     const box = track.getBoundingClientRect();
     draw(clamp(-box.top / Math.max(1, box.height - innerHeight)));
   }
+  // Pin the scene only where all of it fits on the screen. Otherwise show both notes in full.
   function mode() {
-    section.classList.toggle('scrolly', !still.matches && roomy.matches);
+    section.classList.toggle('scrolly', !still.matches);
+    if (!still.matches) {
+      draw(0);
+      if (content.offsetHeight + 32 > innerHeight) section.classList.remove('scrolly');
+    }
     update();
   }
   addEventListener('scroll', () => { if (!queued) { queued = true; requestAnimationFrame(update); } }, { passive: true });
-  addEventListener('resize', update);
+  // Phones change the height while scrolling, as the address bar moves: only a new width counts.
+  addEventListener('resize', () => {
+    if (innerWidth === width) return update();
+    width = innerWidth;
+    mode();
+  });
   still.addEventListener('change', mode);
-  roomy.addEventListener('change', mode);
   mode();
+  document.fonts.ready.then(mode);
 }
 
 const flow = document.querySelector('[data-flow]');
