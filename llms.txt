@@ -1,0 +1,40 @@
+# Steemit plugin for Obsidian
+
+> The Steemit plugin for Obsidian is a community plugin that publishes the current Markdown note to the Steemit blockchain blogging platform. You choose the title, tags and rewards before publishing, and the post is signed on your computer with your posting key.
+
+Version 0.5.0, checked on 2026-12-23. Community plugin by anpigon, MIT license. Not an official Obsidian or Steemit product.
+
+## Facts
+- Publish from your note: Run one command, check the details, press Publish.
+- Pick a community: Post to your blog or to a community you subscribe to. A category set in the note or in settings is used as is.
+- Tags and rewards: Set defaults once. Choose 50/50, 100% Power Up, or decline payout.
+- Comments stay out: %% comments %% are not published, except inside code.
+- Properties are settings: title, tags, category and permlink are read from the note and written back after publishing.
+- Links that keep working: A wikilink to a note you have published becomes a Steemit link.
+- Dataview results: With Dataview installed, queries are published as their results.
+- Import a post: Put a post URL in the url property and pull it into the note. This replaces the note’s content.
+- Desktop only. Needs Obsidian 1.11.4 or later. Older versions of Obsidian stay on plugin version 0.4.6, which keeps the key differently.
+- On a desktop, Obsidian encrypts it with the protection of the operating system when that is available, and stores it unencrypted when it is not.
+- Other plugins in the same vault can read it.
+- It is kept on this device. Add it on each device you publish from.
+- Only a posting key is accepted. Never enter your master password, active key or owner key.
+- Coming from an older version: the key in the settings file is checked, copied to the Keychain, and removed from the file after a restart. Copies may remain in backups, sync history or git. If your vault was ever public or shared, change your posting key.
+
+## Questions
+- Which key do I enter? Your private posting key. Not your master password, active key or owner key. The plugin compares a key you enter with your account’s public keys and saves only a posting key.
+- Where is my key kept? In Obsidian’s Keychain on this device, not in the vault. Obsidian encrypts it when the operating system offers that, and stores it unencrypted when it does not. Other plugins in the same vault can read it.
+- Are comments always removed? Text between %% and %% is left out, on its own lines or inside a sentence. The exception is code: %% in a code block, inline code, or a line indented 4 spaces or more that reads as code is published. An unclosed comment hides the rest of the note.
+- Are images uploaded? No. Images in your vault are not uploaded. Use Markdown links to images that are already online.
+- Does it work on mobile? No. The plugin is for desktop only.
+- Why is the community list disabled? A category in the note, or a default category in settings, locks the list. Leave both empty to choose in the window.
+- How do I write tags? At least one is required. Separate them with spaces or commas, or use a list property.
+- Can I import a post? Yes. Put an address such as https://steemit.com/@author/permlink in the note’s url property and run “Import from URL”. It replaces the note’s content, so use a new note. If there is no such post, the note is left as it was.
+- I used an older version. What changes? Your key is checked and moved to the Keychain, then removed from the settings file after you restart Obsidian. On your other devices you enter it again. If your vault was ever public or shared, change your posting key.
+- What does it send, and what does it cost? It is open source under the MIT license and collects no telemetry. It talks to api.steemit.com to list your communities, check your key, publish and import. A link to the plugin is added to the end of each post.
+- Is this an official Obsidian product? No. It is a community plugin made by anpigon.
+
+## Links
+- [English page](https://anpigon.github.io/obsidian-steemit-plugin/)
+- [Korean page](https://anpigon.github.io/obsidian-steemit-plugin/ko/)
+- [Source code and README](https://github.com/anpigon/obsidian-steemit-plugin)
+- [Community directory](https://community.obsidian.md/plugins/obsidian-steemit)

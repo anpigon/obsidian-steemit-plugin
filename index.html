@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Steemit Plugin for Obsidian: Publish Notes to Steemit</title>
+<meta name="description" content="A community plugin for Obsidian that publishes the current note to Steemit, with community, tags and reward settings. Signed on your computer. Desktop only.">
+<link rel="canonical" href="https://anpigon.github.io/obsidian-steemit-plugin/">
+<link rel="alternate" hreflang="en" href="https://anpigon.github.io/obsidian-steemit-plugin/">
+<link rel="alternate" hreflang="ko" href="https://anpigon.github.io/obsidian-steemit-plugin/ko/">
+<link rel="alternate" hreflang="x-default" href="https://anpigon.github.io/obsidian-steemit-plugin/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Steemit Plugin for Obsidian: Publish Notes to Steemit">
+<meta property="og:description" content="A community plugin for Obsidian that publishes the current note to Steemit, with community, tags and reward settings. Signed on your computer. Desktop only.">
+<meta property="og:url" content="https://anpigon.github.io/obsidian-steemit-plugin/">
+<meta property="og:image" content="https://anpigon.github.io/obsidian-steemit-plugin/assets/theme/og-en.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Steemit Plugin for Obsidian: Publish Notes to Steemit">
+<meta property="og:locale" content="en_US">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"SoftwareApplication","name":"Steemit","alternateName":"Obsidian Steemit Plugin","applicationCategory":"UtilitiesApplication","operatingSystem":"Obsidian 1.11.4 or later (Windows, macOS, Linux)","softwareVersion":"0.5.0","description":"The Steemit plugin for Obsidian is a community plugin that publishes the current Markdown note to the Steemit blockchain blogging platform. You choose the title, tags and rewards before publishing, and the post is signed on your computer with your posting key.","url":"https://anpigon.github.io/obsidian-steemit-plugin/","downloadUrl":"https://community.obsidian.md/plugins/obsidian-steemit","installUrl":"https://community.obsidian.md/plugins/obsidian-steemit","license":"https://opensource.org/license/mit","isAccessibleForFree":true,"offers":{"@type":"Offer","price":0,"priceCurrency":"USD"},"author":{"@type":"Person","name":"anpigon","url":"https://github.com/anpigon"},"sameAs":["https://github.com/anpigon/obsidian-steemit-plugin","https://community.obsidian.md/plugins/obsidian-steemit"],"inLanguage":"en"},{"@type":"FAQPage","inLanguage":"en","mainEntity":[{"@type":"Question","name":"Which key do I enter?","acceptedAnswer":{"@type":"Answer","text":"Your private posting key. Not your master password, active key or owner key. The plugin compares a key you enter with your account’s public keys and saves only a posting key."}},{"@type":"Question","name":"Where is my key kept?","acceptedAnswer":{"@type":"Answer","text":"In Obsidian’s Keychain on this device, not in the vault. Obsidian encrypts it when the operating system offers that, and stores it unencrypted when it does not. Other plugins in the same vault can read it."}},{"@type":"Question","name":"Are comments always removed?","acceptedAnswer":{"@type":"Answer","text":"Text between %% and %% is left out, on its own lines or inside a sentence. The exception is code: %% in a code block, inline code, or a line indented 4 spaces or more that reads as code is published. An unclosed comment hides the rest of the note."}},{"@type":"Question","name":"Are images uploaded?","acceptedAnswer":{"@type":"Answer","text":"No. Images in your vault are not uploaded. Use Markdown links to images that are already online."}},{"@type":"Question","name":"Does it work on mobile?","acceptedAnswer":{"@type":"Answer","text":"No. The plugin is for desktop only."}},{"@type":"Question","name":"Why is the community list disabled?","acceptedAnswer":{"@type":"Answer","text":"A category in the note, or a default category in settings, locks the list. Leave both empty to choose in the window."}},{"@type":"Question","name":"How do I write tags?","acceptedAnswer":{"@type":"Answer","text":"At least one is required. Separate them with spaces or commas, or use a list property."}},{"@type":"Question","name":"Can I import a post?","acceptedAnswer":{"@type":"Answer","text":"Yes. Put an address such as https://steemit.com/@author/permlink in the note’s url property and run “Import from URL”. It replaces the note’s content, so use a new note. If there is no such post, the note is left as it was."}},{"@type":"Question","name":"I used an older version. What changes?","acceptedAnswer":{"@type":"Answer","text":"Your key is checked and moved to the Keychain, then removed from the settings file after you restart Obsidian. On your other devices you enter it again. If your vault was ever public or shared, change your posting key."}},{"@type":"Question","name":"What does it send, and what does it cost?","acceptedAnswer":{"@type":"Answer","text":"It is open source under the MIT license and collects no telemetry. It talks to api.steemit.com to list your communities, check your key, publish and import. A link to the plugin is added to the end of each post."}},{"@type":"Question","name":"Is this an official Obsidian product?","acceptedAnswer":{"@type":"Answer","text":"No. It is a community plugin made by anpigon."}}]},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"anpigon","item":"https://github.com/anpigon"},{"@type":"ListItem","position":2,"name":"Steemit for Obsidian","item":"https://anpigon.github.io/obsidian-steemit-plugin/"}]}]}</script>
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#050916">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#050916">
+<link rel="icon" href="assets/theme/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="assets/theme/display-en.woff2" as="font" type="font/woff2" crossorigin>
+<style>@font-face{font-family:"Steemit Display";src:url("assets/theme/display-en.woff2") format("woff2");font-weight:800;font-display:swap}</style>
+<link rel="stylesheet" href="assets/core/core.css">
+<link rel="stylesheet" href="assets/theme/theme.css">
+<script>try{document.documentElement.classList.add('js');var savedTheme=localStorage.getItem('theme');if(savedTheme==='light'||savedTheme==='dark'){document.documentElement.setAttribute('data-theme',savedTheme);}}catch(e){}</script>
+<script type="module" src="assets/core/core.js"></script>
+<script type="module" src="assets/theme/scene.js"></script>
+<link rel="modulepreload" href="assets/theme/flow.js">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="site-header night">
+<div class="wrap header-inner">
+<a class="brand" href="./"><img src="assets/theme/favicon.svg" alt="" width="34" height="34"><span class="brand-text"><span class="brand-name">Steemit</span><span class="brand-sub">for Obsidian</span></span></a>
+<nav class="site-nav" aria-label="Sections"><ul><li><a href="#demo">Demo</a></li><li><a href="#comments">Comments</a></li><li><a href="#install">Install</a></li><li><a href="#key">Your key</a></li><li><a href="#faq">FAQ</a></li></ul></nav>
+<a class="lang-link" href="ko/" hreflang="ko" lang="ko" aria-label="한국어로 보기">한국어</a>
+<button type="button" id="theme-toggle" class="theme-toggle" aria-pressed="false" aria-label="Switch between light and dark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.500 4a8 8 0 1 0 10.500 10.500z" fill="currentColor"/></svg></button>
+<a class="github-link" href="https://github.com/anpigon/obsidian-steemit-plugin">GitHub</a>
+</div>
+</header>
+<main id="main">
+<section class="hero night">
+<div class="wrap">
+<h1><span>Write in Obsidian.</span><span>Publish to Steemit.</span></h1>
+<p class="lead">Send the note you are writing to Steemit without copying it into another editor.</p>
+<div class="cta-row"><a class="btn btn-primary" href="obsidian://show-plugin?id=obsidian-steemit">Add to Obsidian</a><a class="btn-link" href="https://community.obsidian.md/plugins/obsidian-steemit">View the plugin page</a></div>
+<p class="fine">Community plugin · Desktop only · Obsidian 1.11.4 or later · Steemit account</p>
+</div>
+<div class="stage" data-stage role="group" aria-label="An example note turns into a Steemit post. The properties and the comment stay behind.">
+<svg class="stage-lines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M0 18 C 35 18, 40 50, 50 50 S 65 82, 100 82" vector-effect="non-scaling-stroke"/><path d="M0 30 C 35 30, 40 50, 50 50 S 65 70, 100 70" vector-effect="non-scaling-stroke"/><path d="M0 42 C 35 42, 40 50, 50 50 S 65 58, 100 58" vector-effect="non-scaling-stroke"/><path d="M0 58 C 35 58, 40 50, 50 50 S 65 42, 100 42" vector-effect="non-scaling-stroke"/><path d="M0 70 C 35 70, 40 50, 50 50 S 65 30, 100 30" vector-effect="non-scaling-stroke"/><path d="M0 82 C 35 82, 40 50, 50 50 S 65 18, 100 18" vector-effect="non-scaling-stroke"/></svg>
+<div class="paper note"><p class="label">Your note · bread.md</p><p class="fm">title: Weekend bread log<br>tags: baking diary</p><p class="title"><span class="ink">Weekend bread log</span></p><p><span class="ink">The first loaf came out dense.</span></p><p><span class="ink">A longer rise fixed it.</span></p><p class=extra><span class="ink">Next week: rye.</span></p><p class="memo-row"><span class="memo">%% buy flour %%</span></p><p class="stays-note">This %% comment is left out of the post.</p></div>
+<div class="gate"><div class="ring"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="12" r="4.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12.5 12H21M18 12v4M15.5 12v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></div><span>Signed on your computer</span></div>
+<div class="paper post"><p class="label">Steemit post</p><p class="title"><span class="ink">Weekend bread log</span></p><p class="tags"><span>baking</span><span>diary</span></p><p><span class="ink">The first loaf came out dense.</span></p><p><span class="ink">A longer rise fixed it.</span></p><p class=extra><span class="ink">Next week: rye.</span></p><p class="posted"><span class="ink">Posted using Obsidian Steemit plugin</span></p></div>
+<canvas aria-hidden="true"></canvas>
+<button type="button" class="pause" data-stage-toggle aria-pressed="false" data-pause="Pause" data-play="Play">Pause</button>
+</div>
+</section>
+<section class="what"><div class="wrap"><p class="definition">The Steemit plugin for Obsidian is a community plugin that publishes the current Markdown note to the Steemit blockchain blogging platform. You choose the title, tags and rewards before publishing, and the post is signed on your computer with your posting key.</p></div></section>
+<section id="demo"><div class="wrap">
+<h2>Publish a note, without publishing anything</h2>
+<p class="lead">Walk through the same steps as in Obsidian, with a made-up note.</p>
+<div class="demo night" data-demo>
+<p class="titlebar" aria-hidden="true"><i></i><i></i><i></i><span>bread.md - Example vault</span></p>
+<p class="demo-note">This is a demo. Nothing is sent and nothing is saved.</p>
+<ol class="rail"><li data-say="Step 1: run the command." aria-current=step>1<span> Command</span></li><li data-say="Step 2: check the details.">2<span> Check</span></li><li data-say="Step 3: the post is signed on your computer.">3<span> Sign</span></li><li data-say="Step 4: only the signed post is sent.">4<span> Send</span></li><li data-say="Step 5: published. The note gets its properties.">5<span> Done</span></li></ol>
+<p class="sr-only" role="status"></p>
+<div class="app">
+<div class="ribbon" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+<ul class="files" aria-hidden="true"><li class="dir">diary</li><li class="in on">bread.md</li><li class="in">starter.md</li><li class="dir">recipes</li><li class="in">rye.md</li></ul>
+<form>
+<div class="step" data-step><div class="editor"><p class="crumb">diary / bread.md</p><p class="props">title: Weekend bread log<br>tags: baking diary</p><h3>Weekend bread log</h3><p>The first loaf came out dense.</p><p>A longer rise fixed it.</p><p>Next week: rye.</p><p><span class="memo">%% buy flour %%</span></p></div><div class="palette"><p class="query" aria-hidden="true">&gt; publish</p><button type="button" class="btn btn-primary" data-go="1">Steemit: Publish current note</button></div><p class="hint">Open a note and run the command from the command palette.</p></div>
+<div class="step" data-step hidden><div class="dialog" role="group" aria-labelledby="dialog-title"><h3 id="dialog-title">Publish to Steemit</h3>
+<label>Community<select name="community"><option selected>My blog</option><option>Example community</option></select></label>
+<label>Permlink<input name="permlink" value="20261223t101500000z" autocomplete="off"></label>
+<label>Title<input name="title" value="Weekend bread log" autocomplete="off"></label>
+<label>Tags<input name="tags" value="baking diary" placeholder="tag1, tag2, tag3" autocomplete="off"></label>
+<label>Rewards<select name="reward"><option>Power up 100%</option><option selected>Default (50% / 50%)</option><option>Decline payout</option></select></label>
+<p class="demo-error" role="alert" data-text="Required:"></p>
+<div class="actions"><button type="button" class="btn btn-quiet" data-go="0">Cancel</button><button type="button" class="btn btn-primary" data-go="2">Publish</button></div></div></div>
+<div class="step" data-step data-sign hidden><canvas aria-hidden="true"></canvas><div class="signing"><div class="sign-lines"><p class="sign-line" data-title>Weekend bread log</p><p class="sign-line" data-tags>baking diary</p><p class="sign-line">The first loaf came out dense.</p><p class="sign-line">A longer rise fixed it.</p></div><div class="ring turn"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="12" r="4.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12.5 12H21M18 12v4M15.5 12v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></div></div><p class="stamp">Signed on this computer with your posting key</p><p class="said">The key is used here to sign. It is not part of what gets sent.</p><div class="actions"><button type="button" class="btn btn-primary" data-go="3">Continue</button></div></div>
+<div class="step" data-step data-send hidden><canvas aria-hidden="true"></canvas><div class="wire"><div class="end-box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v10H5zM2 19h20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><strong>Your computer</strong><br>the key stays here</div><span class="packet">signed post</span><div class="end-box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18h10a4 4 0 0 0 .5-8A6 6 0 0 0 6 9.5 4.3 4.3 0 0 0 7 18z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><strong>api.steemit.com</strong><br>gets the signed post</div></div><div class="actions"><button type="button" class="btn btn-primary" data-go="4">Continue</button></div></div>
+<div class="step" data-step hidden><p class="toast">Post published successfully!</p><div class="editor result"><p class="crumb">diary / bread.md</p><p class="props-note">The plugin writes these back into the note:</p><p class="props mono"><span data-category hidden>category: hive-000000<br></span>title: <span data-title>Weekend bread log</span><br>permlink: <span data-permlink>20261223t101500000z</span><br>tags: <span data-tags>baking diary</span></p><h3 data-title>Weekend bread log</h3><p>The first loaf came out dense.</p><p>A longer rise fixed it.</p></div><div class="actions"><button type="button" class="btn btn-primary" data-go="0">Start over</button></div></div>
+</form>
+</div>
+</div>
+<ol class="demo-steps-static"><li>Open a note and run “Steemit: Publish current note”.</li><li>Check community, permlink, title, tags and rewards.</li><li>Press Publish. The post is signed on your computer with your posting key.</li><li>Only the signed post is sent to api.steemit.com. The key is not sent.</li><li>The note gets title, permlink and tags as properties, plus category if you picked a community.</li></ol>
+</div></section>
+<section id="comments" data-cut><div class="cut-track"><div class="cut-pin"><div class="wrap">
+<h2>Comments stay at home</h2>
+<p class="lead">Anything between %% and %% is left out of the post, whether it sits on its own lines or inside a sentence. Code is the exception.</p>
+<div class="cut-stage">
+<div class="sheet cut-before"><p class="sheet-label">Your note</p><p class="cut-tag" data-found="Found: the parts between %%." data-cut="Leaving them out of the post." data-done="This is what gets published."></p><span class="ln"># Weekend bread log</span><span class="ln"></span><span class="ln gone">%% to self: buy more flour %%</span><span class="ln">The first loaf came out dense. <span class="gone-part">%% ask a friend why %%</span></span><span class="ln">A longer rise fixed it.</span><span class="ln"></span><span class="ln gone">%%</span><span class="ln gone">Photos: add later.</span><span class="ln gone">%%</span><span class="ln"></span><span class="ln">Comment syntax, shown as code:</span><span class="ln"></span><span class="ln kept">    %% this line is published %%</span><p class="cut-footer" aria-hidden="true">Posted using Obsidian Steemit plugin</p></div>
+<div class="sheet cut-after"><p class="sheet-label">Published post</p><span class="ln"># Weekend bread log</span><span class="ln"></span><span class="ln">The first loaf came out dense. </span><span class="ln">A longer rise fixed it.</span><span class="ln"></span><span class="ln"></span><span class="ln">Comment syntax, shown as code:</span><span class="ln"></span><span class="ln">    %% this line is published %%</span><p class="cut-footer">Posted using Obsidian Steemit plugin</p></div>
+</div>
+<p class="cut-note">Code is left as it is: %% inside a code block, inline code, or a line indented 4 spaces or more that reads as code is published. A comment that is never closed hides everything after it, and the plugin tells you so.</p>
+</div></div></div></section>
+<section id="features"><div class="wrap">
+<h2>What it does</h2>
+<div class="tiles"><article class="tile"><div class="mini night"><p class="box mono was">Today I fed the [[starter]].</p><svg class="down" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v15M6 13l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><p class="box mono now">Today I fed the <span class="hl">[Sourdough starter]</span><br>(/@your-name/20261201t090000000z).</p><p class="mono was">starter.md was published before: it has title and permlink properties.</p></div><div class="words"><h3>Links that keep working</h3><p>A wikilink to a note you have published becomes a Steemit link.</p></div></article><article class="tile"><div class="mini night"><pre class="box mono" tabindex="0" aria-label="Example properties">---
+title: My first post from Obsidian
+tags: obsidian steemit writing
+---</pre><svg class="down" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v15M6 13l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><p class="chips"><span>obsidian</span><span>steemit</span><span>writing</span></p></div><div class="words"><h3>Properties are settings</h3><p>title, tags, category and permlink are read from the note and written back after publishing.</p></div></article><article class="tile"><div class="mini night"><p class="choice"><i></i><span>Power up 100%</span><b style="--a:100%" aria-hidden="true"></b></p><p class="choice pick"><i></i><span>Default (50% / 50%)</span><b style="--a:50%" aria-hidden="true"></b></p><p class="choice"><i></i><span>Decline payout</span><b style="--a:0%" aria-hidden="true"></b></p></div><div class="words"><h3>Tags and rewards</h3><p>Set defaults once. Choose 50/50, 100% Power Up, or decline payout.</p></div></article><article class="tile"><div class="mini night"><pre class="box mono was">```dataview
+LIST WITHOUT ID title
+FROM #baking
+```</pre><svg class="down" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v15M6 13l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><ul class="box mono now"><li>- Weekend bread log</li><li>- Sourdough starter</li><li>- Rye, first try</li></ul></div><div class="words"><h3>Dataview results</h3><p>With Dataview installed, queries are published as their results.</p></div></article></div><ul class="more"><li><h3>Publish from your note</h3><p>Run one command, check the details, press Publish.</p></li><li><h3>Pick a community</h3><p>Post to your blog or to a community you subscribe to. A category set in the note or in settings is used as is.</p></li><li><h3>Comments stay out</h3><p>%% comments %% are not published, except inside code.</p></li><li><h3>Import a post</h3><p>Put a post URL in the url property and pull it into the note. This replaces the note’s content.</p></li></ul>
+</div></section>
+<section id="install"><div class="wrap">
+<h2>Three steps to your first post</h2>
+<ol class="steps"><li><h3>Install</h3><p>Press “Add to Obsidian”, or search for “Steemit” in Settings → Community plugins. Install and enable it.</p></li><li><h3>Connect</h3><p>In the Steemit settings, enter your username (without @). Paste your private posting key into “Posting key” and press Save.</p></li><li><h3>Publish</h3><p>Open a note, run “Steemit: Publish current note”, check the window and press Publish.</p></li></ol>
+<p class="req">Desktop only. Needs Obsidian 1.11.4 or later. Older versions of Obsidian stay on plugin version 0.4.6, which keeps the key differently.</p>
+<div class="cta-row"><a class="btn btn-primary" href="obsidian://show-plugin?id=obsidian-steemit">Add to Obsidian</a><a class="btn-link" href="https://community.obsidian.md/plugins/obsidian-steemit">View the plugin page</a></div>
+</div></section>
+<section id="compare"><div class="wrap">
+<h2>Compared with copying into the web editor</h2>
+<table><caption>What you do for each post.</caption><thead><tr><th scope="col">Task</th><th scope="col">Publish from Obsidian</th><th scope="col">Copy into the web editor</th></tr></thead><tbody><tr><th scope="row">Moving the text</th><td data-label="Publish from Obsidian">Not needed</td><td data-label="Copy into the web editor">Copy and paste</td></tr><tr><th scope="row">Note properties</th><td data-label="Publish from Obsidian">Removed automatically</td><td data-label="Copy into the web editor">Remove by hand</td></tr><tr><th scope="row">%% comments</th><td data-label="Publish from Obsidian">Removed, except in code</td><td data-label="Copy into the web editor">Remove by hand</td></tr><tr><th scope="row">Wikilinks</th><td data-label="Publish from Obsidian">A link if published, otherwise the name</td><td data-label="Copy into the web editor">Fix by hand</td></tr><tr><th scope="row">Title and tags</th><td data-label="Publish from Obsidian">From properties and defaults</td><td data-label="Copy into the web editor">Type each time</td></tr><tr><th scope="row">Your key</th><td data-label="Publish from Obsidian">Kept in Obsidian’s Keychain</td><td data-label="Copy into the web editor">The plugin stores nothing</td></tr><tr><th scope="row">Footer</th><td data-label="Publish from Obsidian">A link to the plugin is added (cannot be turned off)</td><td data-label="Copy into the web editor">None</td></tr></tbody></table>
+</div></section>
+<section id="key" class="night"><div class="wrap">
+<h2>Where your posting key lives</h2>
+<p class="lead">Signing happens on your computer. Your private key is not sent to Steemit.</p>
+<div class="keyfig" data-keyfig>
+<canvas aria-hidden="true"></canvas>
+<div class="device"><p class="zone">Your computer</p>
+<div class="kf-node"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h6l2 2.5h10V19H3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><h3>In your vault</h3><p>The settings file holds only the name of the secret, not the key.</p></div>
+<div class="kf-node"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="12" r="4.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12.5 12H21M18 12v4M15.5 12v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><h3>On this device</h3><p>The key is in Obsidian’s Keychain, outside the vault folder.</p></div>
+<div class="kf-sign"><div class="ring"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="12" r="4.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12.5 12H21M18 12v4M15.5 12v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></div><span>signs here</span></div>
+<p class="stays-here">The plugin never sends the key</p></div>
+<div class="kf-wire"><span class="packet">signed post</span></div>
+<div class="kf-node kf-server"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18h10a4 4 0 0 0 .5-8A6 6 0 0 0 6 9.5 4.3 4.3 0 0 0 7 18z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><h3>Over the network</h3><p>api.steemit.com gets the signed post. To check a key you enter, only your username is sent.</p></div>
+</div>
+<ul class="limits"><li>On a desktop, Obsidian encrypts it with the protection of the operating system when that is available, and stores it unencrypted when it is not.</li><li>Other plugins in the same vault can read it.</li><li>It is kept on this device. Add it on each device you publish from.</li><li>Only a posting key is accepted. Never enter your master password, active key or owner key.</li><li>Coming from an older version: the key in the settings file is checked, copied to the Keychain, and removed from the file after a restart. Copies may remain in backups, sync history or git. If your vault was ever public or shared, change your posting key.</li></ul>
+</div></section>
+<section id="faq"><div class="wrap">
+<h2>Questions people ask</h2>
+<div class="faq"><details class="qa" open><summary>Which key do I enter?</summary><p class="qa-answer">Your private posting key. Not your master password, active key or owner key. The plugin compares a key you enter with your account’s public keys and saves only a posting key.</p></details><details class="qa"><summary>Where is my key kept?</summary><p class="qa-answer">In Obsidian’s Keychain on this device, not in the vault. Obsidian encrypts it when the operating system offers that, and stores it unencrypted when it does not. Other plugins in the same vault can read it.</p></details><details class="qa"><summary>Are comments always removed?</summary><p class="qa-answer">Text between %% and %% is left out, on its own lines or inside a sentence. The exception is code: %% in a code block, inline code, or a line indented 4 spaces or more that reads as code is published. An unclosed comment hides the rest of the note.</p></details><details class="qa"><summary>Are images uploaded?</summary><p class="qa-answer">No. Images in your vault are not uploaded. Use Markdown links to images that are already online.</p></details><details class="qa"><summary>Does it work on mobile?</summary><p class="qa-answer">No. The plugin is for desktop only.</p></details><details class="qa"><summary>Why is the community list disabled?</summary><p class="qa-answer">A category in the note, or a default category in settings, locks the list. Leave both empty to choose in the window.</p></details><details class="qa"><summary>How do I write tags?</summary><p class="qa-answer">At least one is required. Separate them with spaces or commas, or use a list property.</p></details><details class="qa"><summary>Can I import a post?</summary><p class="qa-answer">Yes. Put an address such as https://steemit.com/@author/permlink in the note’s url property and run “Import from URL”. It replaces the note’s content, so use a new note. If there is no such post, the note is left as it was.</p></details><details class="qa"><summary>I used an older version. What changes?</summary><p class="qa-answer">Your key is checked and moved to the Keychain, then removed from the settings file after you restart Obsidian. On your other devices you enter it again. If your vault was ever public or shared, change your posting key.</p></details><details class="qa"><summary>What does it send, and what does it cost?</summary><p class="qa-answer">It is open source under the MIT license and collects no telemetry. It talks to api.steemit.com to list your communities, check your key, publish and import. A link to the plugin is added to the end of each post.</p></details><details class="qa"><summary>Is this an official Obsidian product?</summary><p class="qa-answer">No. It is a community plugin made by anpigon.</p></details></div>
+</div></section>
+<section class="end night" data-finale><canvas aria-hidden="true"></canvas><div class="wrap">
+<h2>Publish the note you are writing</h2>
+<a class="btn btn-primary" href="obsidian://show-plugin?id=obsidian-steemit">Add to Obsidian</a>
+<a class="btn-link" href="https://community.obsidian.md/plugins/obsidian-steemit">Community directory</a>
+</div></section>
+</main>
+<footer class="night"><div class="wrap footer-inner">
+<p class="footer-note">Steemit is a community plugin by anpigon. It is not affiliated with or endorsed by Obsidian or Steemit.</p>
+<p class="footer-version">This page describes version 0.5.0. All notes, names and posts shown are made up.</p>
+<nav class="footer-links"><a href="https://github.com/anpigon/obsidian-steemit-plugin">GitHub</a><a href="https://github.com/anpigon/obsidian-steemit-plugin#readme">README</a><a href="https://github.com/anpigon/obsidian-steemit-plugin/releases">Release notes</a><a href="https://github.com/anpigon/obsidian-steemit-plugin/issues">Report a problem</a><a href="https://community.obsidian.md/plugins/obsidian-steemit">Community directory</a></nav>
+</div></footer>
+</body>
+</html>
