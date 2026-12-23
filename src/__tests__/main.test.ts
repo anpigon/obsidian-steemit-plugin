@@ -1,6 +1,10 @@
+import { PrivateKey } from 'dsteem/lib/crypto';
+import { randomBytes } from 'crypto';
 import type { MarkdownView, TFile } from 'obsidian';
+import { Publisher } from '../helpers/publisher';
 import { SteemitClient } from '../helpers/steemit-client';
 import SteemitPlugin from '../main';
+import { RewardType } from '../types';
 
 const mockNotice = jest.fn();
 
@@ -88,5 +92,32 @@ describe('Import from URL', () => {
     expect(getPost).not.toHaveBeenCalled();
     expect(setValue).not.toHaveBeenCalled();
     expect(mockNotice).toHaveBeenCalledWith(expect.stringContaining('Could not read'));
+  });
+});
+
+describe('Publishing', () => {
+  it('signs with the key from the Keychain, not with anything in data.json', async () => {
+    const key = PrivateKey.fromSeed(randomBytes(32).toString('hex')).toString();
+    const note = { category: 'kr', permlink: 'p', title: 't', body: 'b', tags: '' };
+    jest.spyOn(Publisher.prototype, 'generate').mockResolvedValue(note);
+    const plugin = new (SteemitPlugin as unknown as new () => SteemitPlugin)();
+    Object.assign(plugin, {
+      app: {
+        secretStorage: { getSecret: () => key, setSecret: jest.fn() },
+        loadLocalStorage: () => null,
+      },
+      settings: { username: 'tester', password: '', secretName: 'steemit-posting-key' },
+    });
+
+    await plugin.publishSteemit({} as TFile);
+    // Nothing is sent: the broadcast is replaced before the post is published.
+    const comment = jest.fn().mockResolvedValue({ id: 'stub' });
+    Object.assign((plugin.client as unknown as { client: object }).client, {
+      broadcast: { comment },
+    });
+    await plugin.client?.publishPost(note, { rewardType: RewardType.DEFAULT });
+
+    const signedWith = comment.mock.calls[0]?.[1] as PrivateKey | undefined;
+    expect(signedWith?.toString() === key).toBe(true);
   });
 });

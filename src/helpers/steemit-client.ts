@@ -13,7 +13,7 @@ import {
 } from '../types';
 import { getCache, setCache } from './cache';
 import { DEFAULT_FOOTER } from './constants';
-import Encrypt from './encrypt';
+import { Authorities } from './key-store';
 import { splitTags } from './utils';
 
 export interface MyCommunity {
@@ -39,7 +39,7 @@ export class SteemitClient {
 
   constructor(
     private readonly username: string = '',
-    private readonly password: string = '',
+    private readonly postingKey: string = '',
     private readonly appName: string = 'obsidian-steemit',
   ) {
     this.client = this.initializeClient();
@@ -86,6 +86,25 @@ export class SteemitClient {
     }));
   }
 
+  /** Public data of an account. Only the username is sent. */
+  async getAccount(username: string): Promise<Authorities | null> {
+    const response = await request({
+      url: this.client.address,
+      method: 'POST',
+      body: JSON.stringify({
+        id: 0,
+        jsonrpc: '2.0',
+        method: 'condenser_api.get_accounts',
+        params: [[username]],
+      }),
+    });
+    const json = JSON.parse(response) as SteemitRPCError | { result: Authorities[] };
+    if ('error' in json) {
+      throw new Error(json.error.data ?? json.error.message);
+    }
+    return json.result[0] ?? null;
+  }
+
   createTags(post: SteemitPost): string[] | undefined {
     return splitTags(post.tags ?? '');
   }
@@ -96,17 +115,8 @@ export class SteemitClient {
     return body.split('\b').join('');
   }
 
-  decryptPassword(password: string): string {
-    try {
-      return Encrypt.decryptString(password);
-    } catch (err) {
-      console.error('Failed to decrypt password', err);
-    }
-    return password;
-  }
-
   broadcastPost(commentOperation: CommentOperation[1], rewardType: RewardType) {
-    const privateKey = this.createPrivateKey(this.password);
+    const privateKey = this.createPrivateKey(this.postingKey);
 
     if ([RewardType.DP, RewardType.SP].includes(rewardType)) {
       const commentOptionsOperation = this.createCommentOptions(commentOperation, rewardType);
@@ -147,9 +157,13 @@ export class SteemitClient {
     };
   }
 
-  createPrivateKey(password: string): PrivateKey {
-    const decryptedPassword = this.decryptPassword(password);
-    return PrivateKey.fromString(decryptedPassword);
+  createPrivateKey(wif: string): PrivateKey {
+    try {
+      return PrivateKey.fromString(wif);
+    } catch {
+      // The library's own error can carry parts of the key.
+      throw new Error('The posting key is invalid.');
+    }
   }
 
   createCommentOptions(

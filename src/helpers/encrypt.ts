@@ -39,21 +39,4 @@ export default class Encrypt {
       throw new Error('Decryption failed.', { cause: error });
     }
   }
-
-  static isEncrypted(value: string): boolean {
-    const parts = value.split(':');
-    if (parts.length !== 2) return false;
-
-    const [ivHex, encryptedHex] = parts;
-    if (ivHex.length !== this.IV_LENGTH * 2) return false;
-
-    try {
-      Buffer.from(ivHex, 'hex');
-      Buffer.from(encryptedHex, 'hex');
-    } catch {
-      return false;
-    }
-
-    return true;
-  }
 }
