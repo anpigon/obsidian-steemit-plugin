@@ -4,7 +4,7 @@ const still = matchMedia('(prefers-reduced-motion: reduce)');
 const clamp = v => (v < 0 ? 0 : v > 1 ? 1 : v);
 const ease = t => t * t * (3 - 2 * t);
 const PALE = '#cfe0ff';
-const SIGNAL = '#45e0ff';
+const SIGNAL = '#56c8ff';
 const WARM = '#ff9d4f';
 
 // A small seeded generator keeps every run, and every screenshot, the same.
@@ -142,7 +142,7 @@ export function hero(stage) {
 
     // Leaders leave from the far end of a line and land at the start of a line of the post.
     const gather = (lines, key) =>
-      lines.flatMap((el, line) => glyphs(el, origin, 2).map(p => ({ ...p, line, k: key(p.f) * SWEEP + line * 0.16 })));
+      lines.filter(el => el.offsetParent).flatMap((el, line) => glyphs(el, origin, 2).map(p => ({ ...p, line, k: key(p.f) * SWEEP + line * 0.16 })));
     const from = gather(noteLines, f => 1 - f);
     const to = gather(postLines, f => f);
     from.sort((a, b) => a.k - b.k);
@@ -268,6 +268,8 @@ export function hero(stage) {
     const paths = new Map();
     const glow = [];
     let crossing = 0;
+    // Once the post stands, a thin stream keeps running from the note to it.
+    const calm = frozen ? 0 : clamp((t - 6.6) / 1.2) * (1 - over);
     for (let i = 0; i < parts.length; i++) {
       const d = parts[i];
       let now = t;
@@ -278,7 +280,13 @@ export function hero(stage) {
       } else {
         if (now < d.leave - LOOSEN) continue;
         fade = 1 - clamp((now - d.arrive - SETTLE) / 0.45);
-        if (fade <= 0) continue;
+        if (fade <= 0) {
+          if (!calm || i % 5) continue;
+          const u = (i * 0.618 + t * 0.14) % 1;
+          if (u < 0.26 || u > 0.74) continue;
+          now = d.leave + (d.arrive - d.leave) * u;
+          fade = calm * 0.9;
+        }
       }
       const [x0, y0] = place(d, now - (d.z === 2 ? 0.035 : 0.022));
       const [x, y, e] = place(d, now);

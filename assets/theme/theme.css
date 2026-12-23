@@ -5,15 +5,15 @@
   --font-display:"Steemit Display",var(--font-body);
   --font-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
   --bg:#f6f8fb;--tint:#e8eef6;--panel:#fff;--ink:#0a1224;--muted:#46526b;--line:#d3dbe8;
-  --lamp:#00647d;--lamp-ink:#fff;--cut:#9d4300;--mark:#ffead3;
+  --lamp:#005b8f;--lamp-ink:#fff;--cut:#9d4300;--mark:#ffead3;
   color-scheme:light;
 }
 @media (prefers-color-scheme:dark){
-  :root:not([data-theme=light]){--bg:#0a0f1e;--tint:#0f1629;--panel:#141c33;--ink:#eaf2ff;--muted:#a6b3cd;--line:#26324f;--lamp:#45e0ff;--lamp-ink:#03131c;--cut:#ffab6b;--mark:#3b2413;color-scheme:dark}
+  :root:not([data-theme=light]){--bg:#0a0f1e;--tint:#0f1629;--panel:#141c33;--ink:#eaf2ff;--muted:#a6b3cd;--line:#26324f;--lamp:#56c8ff;--lamp-ink:#03131c;--cut:#ffab6b;--mark:#3b2413;color-scheme:dark}
 }
-:root[data-theme=dark]{--bg:#0a0f1e;--tint:#0f1629;--panel:#141c33;--ink:#eaf2ff;--muted:#a6b3cd;--line:#26324f;--lamp:#45e0ff;--lamp-ink:#03131c;--cut:#ffab6b;--mark:#3b2413;color-scheme:dark}
+:root[data-theme=dark]{--bg:#0a0f1e;--tint:#0f1629;--panel:#141c33;--ink:#eaf2ff;--muted:#a6b3cd;--line:#26324f;--lamp:#56c8ff;--lamp-ink:#03131c;--cut:#ffab6b;--mark:#3b2413;color-scheme:dark}
 /* Night parts stay night in both themes. */
-.night{--bg:#050916;--tint:#0a1122;--panel:#0e1730;--ink:#eef5ff;--muted:#a9b8d6;--line:#233254;--lamp:#45e0ff;--lamp-ink:#03131c;--cut:#ffab6b;--mark:#3b2413;background-color:var(--bg);color:var(--ink);color-scheme:dark}
+.night{--bg:#050916;--tint:#0a1122;--panel:#0e1730;--ink:#eef5ff;--muted:#a9b8d6;--line:#233254;--lamp:#56c8ff;--lamp-ink:#03131c;--cut:#ffab6b;--mark:#3b2413;background-color:var(--bg);color:var(--ink);color-scheme:dark}
 
 body{background:var(--bg);color:var(--ink)}
 h1,h2,h3,h4{font-weight:800}
@@ -76,7 +76,7 @@ main>section.what{background:var(--tint);padding-block:clamp(36px,5vw,62px)}
 .definition{font-family:var(--font-display);font-weight:800;font-size:clamp(1.25rem,2.3vw,1.75rem);line-height:1.55;max-width:31em;margin-inline:auto;text-align:center}
 
 /* ── publish demo, drawn like an Obsidian window ── */
-main>#demo{background:radial-gradient(70% 45% at 50% 0,color-mix(in srgb,#45e0ff 12%,transparent),transparent) var(--bg)}
+main>#demo{background:radial-gradient(70% 45% at 50% 0,color-mix(in srgb,#56c8ff 12%,transparent),transparent) var(--bg)}
 html:not([data-theme=dark]) main>#demo{background-color:var(--tint)}
 .demo{margin-top:28px;border:1px solid var(--line);border-radius:16px;overflow:hidden;box-shadow:0 40px 90px -44px rgba(2,8,26,.75)}
 .titlebar{display:flex;align-items:center;gap:7px;padding:10px 14px;border-bottom:1px solid var(--line);background:var(--panel);font:600 .76rem/1 var(--font-mono);color:var(--muted)}
@@ -166,7 +166,7 @@ main>#features{background:var(--tint)}
 .tile>div.words{padding:18px 24px 20px}
 .tile h3{margin-bottom:4px}
 .tile .words p{font-size:.95rem;color:var(--muted)}
-.mini{flex:1;min-height:218px;display:flex;flex-direction:column;justify-content:center;gap:12px;padding:22px 24px;font-size:.9rem;background:radial-gradient(90% 90% at 80% 10%,color-mix(in srgb,#45e0ff 15%,transparent),transparent) var(--bg);color:var(--ink)}
+.mini{flex:1;min-height:218px;display:flex;flex-direction:column;justify-content:center;gap:12px;padding:22px 24px;font-size:.9rem;background:radial-gradient(90% 90% at 80% 10%,color-mix(in srgb,#56c8ff 15%,transparent),transparent) var(--bg);color:var(--ink)}
 .mono{font-family:var(--font-mono);font-size:.84rem;line-height:1.7;overflow-wrap:anywhere}
 .box{white-space:pre-wrap;border:1px solid var(--line);border-radius:10px;padding:10px 14px;background:var(--panel)}
 .was{color:var(--muted)}
@@ -209,7 +209,7 @@ tbody td:nth-of-type(1){background:color-mix(in srgb,var(--lamp) 8%,transparent)
 caption{color:var(--muted);padding-bottom:10px;font-size:.9rem}
 
 /* ── where the key lives ── */
-main>#key{background:radial-gradient(60% 40% at 50% 34%,color-mix(in srgb,#45e0ff 11%,transparent),transparent) var(--bg)}
+main>#key{background:radial-gradient(60% 40% at 50% 34%,color-mix(in srgb,#56c8ff 11%,transparent),transparent) var(--bg)}
 .keyfig{position:relative;display:grid;grid-template-columns:minmax(0,3fr) minmax(90px,1fr) minmax(0,1.15fr);align-items:center;margin-top:30px}
 .keyfig>canvas{position:absolute;inset:0;width:100%;height:100%;z-index:0}
 .keyfig>*:not(canvas){position:relative;z-index:1}
@@ -290,4 +290,25 @@ footer{border-top:1px solid var(--line)}
   .device{grid-template-columns:minmax(0,1fr);padding-inline:14px}
   .mini{padding:18px 16px}
   .more{grid-template-columns:minmax(0,1fr)}
+}
+
+/* Phones: the post has to land on the first screen. */
+@media (max-width:560px){
+  .hero .lead{font-size:.92rem;line-height:1.5;margin-top:8px}
+  .hero .cta-row{flex-wrap:nowrap;gap:4px 14px;margin-top:10px}
+  .hero .cta-row .btn{min-height:46px;padding:8px 18px;font-size:.96rem}
+  .hero .cta-row .btn-link{font-size:.88rem}
+  .fine{font-size:.72rem;margin-top:6px}
+  .stage{padding-top:10px;gap:6px;font-size:.9rem}
+  .paper{font-size:.9rem;line-height:1.4}
+  .paper .label{margin-bottom:.45em}
+  .paper .title{font-size:1.45em;margin-bottom:.15em}
+  .paper p{margin-bottom:0}
+  .paper .extra{display:none}
+  .paper .memo-row{margin-top:.25em}
+  .paper .stays-note{margin-top:.1em}
+  .gate{flex-direction:row;gap:12px}
+  .stage .ring{width:64px;height:64px}
+  .stage .ring svg{width:22px;height:22px}
+  .gate>span{font-size:.76rem;text-align:left}
 }
