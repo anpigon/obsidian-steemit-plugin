@@ -2,6 +2,22 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [0.4.6](https://github.com/anpigon/obsidian-steemit-plugin/compare/0.4.5...0.4.6) (2026-12-23)
+
+
+### Bug Fixes
+
+* keep `%%` comments out of the published post wherever they are in the note, and leave `%%` inside code as it is ([#12](https://github.com/anpigon/obsidian-steemit-plugin/pull/12))
+* show a notice before the publish window when a `%%` comment is never closed; everything after it is left out of the post
+* keep the note as it is when the post to import does not exist or its URL cannot be read
+* import from URLs without a category, such as `https://steemit.com/@author/permlink`
+* remove the properties block from the post in notes with Windows line endings
+* ignore empty tags
+
+### Documentation
+
+* name anpigon as the copyright holder in the license ([#11](https://github.com/anpigon/obsidian-steemit-plugin/pull/11))
+
 ### [0.4.5](https://github.com/anpigon/obsidian-steemit-plugin/compare/0.4.4...0.4.5) (2026-12-23)
 
 
