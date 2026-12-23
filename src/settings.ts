@@ -1,4 +1,5 @@
-import { App, Notice, PluginSettingTab, Setting } from 'obsidian';
+import { App, Notice, PluginSettingTab, requireApiVersion, Setting } from 'obsidian';
+import type { SettingDropdownControl, SettingTextControl } from 'obsidian';
 import SteemitPlugin from './main';
 import { EnterResult } from './helpers/key-store';
 import { RewardType, SteemitPluginSettings } from './types';
@@ -21,15 +22,14 @@ const KEY_RESULTS: Record<EnterResult, string> = {
 
 type TextSettingKey = 'category' | 'username' | 'tags' | 'rewardType';
 
-interface CreateSettingArgs {
-  type: 'text' | 'dropdown';
-  key: TextSettingKey;
-  name: string;
-  desc: string;
-  placeholder?: string;
-  choices?: { value: string; label: string }[];
-  defaultValue?: string;
-}
+/** A setting as Obsidian 1.13.0 takes it. display() draws the same ones on older versions. */
+type SettingRow = { name: string; desc: string } & (
+  | {
+      control: SettingTextControl<TextSettingKey> | SettingDropdownControl<TextSettingKey>;
+      render?: never;
+    }
+  | { control?: never; render: (setting: Setting) => void }
+);
 
 export class SteemitSettingTab extends PluginSettingTab {
   constructor(
@@ -51,47 +51,100 @@ export class SteemitSettingTab extends PluginSettingTab {
     }
   }
 
-  createSetting(
-    containerEl: HTMLElement,
-    { type, key, name, desc, placeholder, choices, defaultValue }: CreateSettingArgs,
-  ) {
-    const setting = new Setting(containerEl).setName(name);
+  /** Obsidian 1.13.0 and later draws these itself, and lists them in the settings search. */
+  getSettingDefinitions() {
+    return this.settingRows();
+  }
 
-    if (desc) {
-      setting.setDesc(desc);
-    }
+  async setControlValue(key: string, value: unknown) {
+    // Only the keys of the controls are written, so the stored posting key is out of reach.
+    const control = this.settingRows().find(row => row.control?.key === key)?.control;
+    if (control && typeof value === 'string') await this.saveSettings(control.key, value);
+  }
 
-    if (type === 'text') {
-      setting.addText(text => {
-        if (placeholder) text.setPlaceholder(placeholder);
-        text.setValue(this.plugin.settings?.[key] || '');
-        text.onChange(value => this.saveSettings(key, value));
-      });
-    } else if (type === 'dropdown') {
-      setting.addDropdown(cb => {
-        choices?.forEach(choice => {
-          cb.addOption(choice.value, choice.label);
+  display(): void {
+    this.drawRows();
+  }
+
+  private settingRows(): SettingRow[] {
+    return [
+      {
+        name: 'Username',
+        desc: 'Enter your Steemit username',
+        control: { type: 'text', key: 'username', placeholder: 'Your username' },
+      },
+      {
+        name: 'Posting key',
+        desc: this.keyDescription(),
+        render: setting => this.renderKeySetting(setting),
+      },
+      {
+        name: 'Default category (optional)',
+        desc: 'Enter the category you want to post.',
+        control: { type: 'text', key: 'category', placeholder: 'ex. hive-101145' },
+      },
+      {
+        name: 'Default tags (optional)',
+        desc: 'Enter default tags for your posts. Separate multiple tags with commas.',
+        control: { type: 'text', key: 'tags', placeholder: 'ex. steemit,hive,blog' },
+      },
+      {
+        name: 'Default rewards',
+        desc: 'Choose your default rewards.',
+        control: {
+          type: 'dropdown',
+          key: 'rewardType',
+          options: {
+            [RewardType.SP]: 'Power up 100%',
+            [RewardType.DEFAULT]: 'Default (50% / 50%)',
+            [RewardType.DP]: 'Decline payout',
+          },
+        },
+      },
+    ];
+  }
+
+  private drawRows() {
+    const { containerEl } = this;
+    containerEl.empty();
+
+    for (const row of this.settingRows()) {
+      const setting = new Setting(containerEl).setName(row.name).setDesc(row.desc);
+      if (row.render) {
+        row.render(setting);
+        continue;
+      }
+      const { control } = row;
+      const value = this.plugin.settings?.[control.key] || '';
+      const onChange = (input: string) => this.saveSettings(control.key, input);
+      if (control.type === 'text') {
+        setting.addText(text => {
+          if (control.placeholder) text.setPlaceholder(control.placeholder);
+          text.setValue(value).onChange(onChange);
         });
-        cb.setValue(this.plugin.settings?.[key] || defaultValue || '');
-        cb.onChange(value => this.saveSettings(key, value));
-      });
+      } else {
+        setting.addDropdown(dropdown => {
+          dropdown.addOptions(control.options).setValue(value).onChange(onChange);
+        });
+      }
     }
   }
 
-  /** The stored key is never shown: the box is for entering a new one. */
-  createKeySetting(containerEl: HTMLElement) {
-    let value = '';
+  private keyDescription() {
     const status = this.plugin.keys.inKeychain()
       ? "Saved in Obsidian's Keychain."
       : this.plugin.settings?.password
         ? 'Stored in data.json, the old way.'
         : 'Not set.';
+    return `${status} Enter your private posting key and select Save. It is kept in Obsidian's Keychain, where other plugins in this vault can read it.`;
+  }
 
-    new Setting(containerEl)
-      .setName('Posting key')
-      .setDesc(
-        `${status} Enter your private posting key and select Save. It is kept in Obsidian's Keychain, where other plugins in this vault can read it.`,
-      )
+  /** The stored key is never shown: the box is for entering a new one. */
+  private renderKeySetting(setting: Setting) {
+    let value = '';
+    setting
+      // Read again here: the key can move to the Keychain after the definitions were read.
+      .setDesc(this.keyDescription())
       .addText(text => {
         text.inputEl.type = 'password';
         text.setPlaceholder('New posting key').onChange(input => {
@@ -104,7 +157,7 @@ export class SteemitSettingTab extends PluginSettingTab {
           try {
             const result = await this.plugin.keys.enterKey(value);
             new Notice(KEY_RESULTS[result]);
-            if (result === 'saved') this.display();
+            if (result === 'saved') this.refresh();
           } catch (error) {
             console.warn('Steemit: could not save the key.', error);
             new Notice('Could not save the key.');
@@ -115,50 +168,9 @@ export class SteemitSettingTab extends PluginSettingTab {
       );
   }
 
-  display(): void {
-    const { containerEl } = this;
-    containerEl.empty();
-
-    this.createSetting(containerEl, {
-      type: 'text',
-      key: 'username',
-      name: 'Username',
-      desc: 'Enter your Steemit username',
-      placeholder: 'Your username',
-      defaultValue: this.plugin.settings?.username,
-    });
-
-    this.createKeySetting(containerEl);
-
-    this.createSetting(containerEl, {
-      type: 'text',
-      key: 'category',
-      name: 'Default category (optional)',
-      desc: 'Enter the category you want to post.',
-      placeholder: 'ex. hive-101145',
-      defaultValue: this.plugin.settings?.category,
-    });
-
-    this.createSetting(containerEl, {
-      type: 'text',
-      key: 'tags',
-      name: 'Default tags (optional)',
-      desc: 'Enter default tags for your posts. Separate multiple tags with commas.',
-      placeholder: 'ex. steemit,hive,blog',
-      defaultValue: this.plugin.settings?.tags,
-    });
-
-    this.createSetting(containerEl, {
-      type: 'dropdown',
-      key: 'rewardType',
-      name: 'Default rewards',
-      desc: 'Choose your default rewards.',
-      defaultValue: this.plugin.settings?.rewardType,
-      choices: [
-        { value: RewardType.SP, label: 'Power up 100%' },
-        { value: RewardType.DEFAULT, label: 'Default (50% / 50%)' },
-        { value: RewardType.DP, label: 'Decline payout' },
-      ],
-    });
+  /** Shows the new key status. */
+  private refresh() {
+    if (requireApiVersion('1.13.0')) this.update();
+    else this.drawRows();
   }
 }
