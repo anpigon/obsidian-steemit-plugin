@@ -2,6 +2,25 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [0.5.1](https://github.com/anpigon/obsidian-steemit-plugin/compare/0.5.0...0.5.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* private `%%` comments that a Dataview query pulls in from your notes are no longer published ([#19](https://github.com/anpigon/obsidian-steemit-plugin/pull/19)). If you publish notes with Dataview queries, check your earlier posts.
+* `$$`, `$&` and similar text in Dataview results and link titles is published as written
+* the publish window always shows where the post goes, including a category from the note that is not in your community list
+* the community list follows the username after it is changed
+* errors from the Steem API show their message instead of `[object Object]`
+
+### Features
+
+* the plugin's settings appear in Obsidian's settings search (Obsidian 1.13 or later) ([#18](https://github.com/anpigon/obsidian-steemit-plugin/pull/18))
+
+### Known limits
+
+* Dataview gives no sign that a field such as `key:: value` was written inside a comment block. If a query asks for that field, its value is published.
+
 ## [0.5.0](https://github.com/anpigon/obsidian-steemit-plugin/compare/0.4.6...0.5.0) (2026-12-23)
 
 
