@@ -2,6 +2,28 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [0.5.0](https://github.com/anpigon/obsidian-steemit-plugin/compare/0.4.6...0.5.0) (2026-12-23)
+
+
+### ⚠ Action required
+
+* Obsidian 1.11.4 or later is required. Older versions of Obsidian stay on 0.4.6.
+* The posting key moves from `data.json` to Obsidian's Keychain, which is kept on each device. Enter the key again on your other devices.
+* If your vault was ever in a public repository or shared with someone, change your posting key. Copies of the old `data.json` may remain in backups, sync history or git.
+
+### Features
+
+* keep the posting key in Obsidian's Keychain, outside the vault, and remove the old value from `data.json` once the key is read back after a restart ([#14](https://github.com/anpigon/obsidian-steemit-plugin/pull/14))
+* check that a new key is the account's posting key before it is saved, and warn when the stored key is an active or owner key
+
+### Bug Fixes
+
+* a stored key is no longer broken by editing the key box in the settings
+
+### Documentation
+
+* describe where the posting key is kept and the added account lookup in the README
+
 ### [0.4.6](https://github.com/anpigon/obsidian-steemit-plugin/compare/0.4.5...0.4.6) (2026-12-23)
 
 
