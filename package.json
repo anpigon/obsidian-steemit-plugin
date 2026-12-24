@@ -35,9 +35,11 @@
   "license": "MIT",
   "devDependencies": {
     "@eslint/js": "^10.0.0",
+    "@noble/curves": "2.4.0",
+    "@noble/hashes": "2.4.0",
+    "@scure/base": "2.4.0",
     "@types/jest": "^30.0.0",
     "@types/node": "^20.19.0",
-    "dsteem": "^0.11.3",
     "esbuild": "0.28.2",
     "eslint": "^10.17.0",
     "jest": "^30.5.2",

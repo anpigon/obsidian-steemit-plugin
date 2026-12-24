@@ -1,8 +1,6 @@
-import { Client } from 'dsteem/lib/client';
-import { PrivateKey } from 'dsteem/lib/crypto';
+import { hexToBytes } from '@noble/hashes/utils.js';
 import { request } from 'obsidian';
 
-import { CommentOperation, CommentOptionsOperation } from 'dsteem/lib/steem/operation';
 import {
   RewardType,
   SteemitJsonMetadata,
@@ -14,6 +12,14 @@ import {
 import { getCache, setCache } from './cache';
 import { DEFAULT_FOOTER } from './constants';
 import { Authorities } from './key-store';
+import {
+  CommentOperation,
+  CommentOptionsOperation,
+  Operation,
+  parsePrivateKey,
+  SignedTransaction,
+  signTransaction,
+} from './steem-crypto';
 import { splitTags } from './utils';
 
 export interface MyCommunity {
@@ -32,25 +38,93 @@ export interface SteemitContent {
   json_metadata: string;
 }
 
+export interface BroadcastResult {
+  id: string;
+  block_num: number;
+  trx_num: number;
+  expired: boolean;
+}
+
+interface ChainProperties {
+  head_block_number: number;
+  head_block_id: string;
+  time: string;
+}
+
+type RPCResponse<T> = SteemitRPCError | { result: T };
+
 const STEEM_RPC_SERVER_LIST = ['https://api.steemit.com'];
+const EXPIRE_TIME = 60 * 1000;
+
+const formatValue = (value: unknown) =>
+  typeof value === 'string' ? value : JSON.stringify(value);
+
+/** The message of a failed chain assertion: its format string, filled in from its data. */
+function stackMessage(data: unknown): string | undefined {
+  const top = (data as { stack?: { format?: unknown; data?: object }[] } | null | undefined)
+    ?.stack?.[0];
+  if (typeof top?.format !== 'string') return undefined;
+
+  const values: Record<string, unknown> = { ...top.data };
+  const message = top.format.replace(/\$\{([a-z_]+)\}/gi, (match, key: string) => {
+    if (!values[key]) return match;
+    const value = formatValue(values[key]);
+    delete values[key];
+    return value;
+  });
+  const rest = Object.entries(values).map(([key, value]) => `${key}=${formatValue(value)}`);
+  return [message, ...rest].join(' ');
+}
 
 // `data` is often an object with request ids, which says nothing to the user.
 const toError = ({ error: { data, message } }: SteemitRPCError) =>
-  new Error(typeof data === 'string' && data ? data : message);
+  new Error(stackMessage(data) || (typeof data === 'string' && data ? data : message));
+
+const mayBePublished = (error: unknown) =>
+  new Error(
+    `${error instanceof Error ? error.message : String(error)} (The post may already have been published, so check your Steemit blog before trying again.)`,
+  );
+
+// The node reads a lone surrogate in the JSON differently from how it is encoded for signing.
+// With the `u` flag a surrogate pair is one character, so only lone surrogates match.
+const wellFormed = (text: string) => text.replace(/[\uD800-\uDFFF]/gu, '\uFFFD');
+
+const wellFormedComment = (comment: CommentOperation): CommentOperation => ({
+  parent_author: wellFormed(comment.parent_author),
+  parent_permlink: wellFormed(comment.parent_permlink),
+  author: wellFormed(comment.author),
+  permlink: wellFormed(comment.permlink),
+  title: wellFormed(comment.title),
+  body: wellFormed(comment.body),
+  json_metadata: wellFormed(comment.json_metadata),
+});
+
+const rpcBody = (method: string, params: unknown[]) =>
+  JSON.stringify({
+    id: '0',
+    jsonrpc: '2.0',
+    method: 'call',
+    params: ['condenser_api', method, params],
+  });
 
 export class SteemitClient {
-  private readonly client: Client;
-
   constructor(
     private readonly username: string = '',
     private readonly postingKey: string = '',
     private readonly appName: string = 'obsidian-steemit',
-  ) {
-    this.client = this.initializeClient();
+  ) {}
+
+  /** The only place where anything is sent to Steem. */
+  protected send(body: string): Promise<string> {
+    return request({ url: STEEM_RPC_SERVER_LIST[0], method: 'POST', body });
   }
 
-  private initializeClient(): Client {
-    return new Client(STEEM_RPC_SERVER_LIST[0]);
+  private async call<T>(method: string, params: unknown[]): Promise<T> {
+    const json = JSON.parse(await this.send(rpcBody(method, params))) as RPCResponse<T>;
+    if ('error' in json) {
+      throw toError(json);
+    }
+    return json.result;
   }
 
   async getMyCommunities() {
@@ -71,11 +145,7 @@ export class SteemitClient {
       method: 'bridge.list_all_subscriptions',
       params: { account },
     });
-    const response = await request({
-      url: this.client.address,
-      method: 'POST',
-      body,
-    });
+    const response = await this.send(body);
     const json = JSON.parse(response) as SteemitRPCError | SteemitRPCAllSubscriptions;
     if ('error' in json) {
       throw toError(json);
@@ -91,16 +161,14 @@ export class SteemitClient {
 
   /** Public data of an account. Only the username is sent. */
   async getAccount(username: string): Promise<Authorities | null> {
-    const response = await request({
-      url: this.client.address,
-      method: 'POST',
-      body: JSON.stringify({
+    const response = await this.send(
+      JSON.stringify({
         id: 0,
         jsonrpc: '2.0',
         method: 'condenser_api.get_accounts',
         params: [[username]],
       }),
-    });
+    );
     const json = JSON.parse(response) as SteemitRPCError | { result: Authorities[] };
     if ('error' in json) {
       throw toError(json);
@@ -118,23 +186,66 @@ export class SteemitClient {
     return body.split('\b').join('');
   }
 
-  broadcastPost(commentOperation: CommentOperation[1], rewardType: RewardType) {
-    const privateKey = this.createPrivateKey(this.postingKey);
+  /** Signs the post and sends it once. A failure is never retried. */
+  async broadcastPost(
+    commentOperation: CommentOperation,
+    rewardType: RewardType,
+  ): Promise<BroadcastResult> {
+    const privateKey = parsePrivateKey(this.postingKey);
 
+    const comment = wellFormedComment(commentOperation);
+    const operations: Operation[] = [['comment', comment]];
     if ([RewardType.DP, RewardType.SP].includes(rewardType)) {
-      const commentOptionsOperation = this.createCommentOptions(commentOperation, rewardType);
-      return this.client.broadcast.commentWithOptions(
-        commentOperation,
-        commentOptionsOperation,
-        privateKey,
-      );
+      operations.push(['comment_options', this.createCommentOptions(comment, rewardType)]);
     }
 
-    return this.client.broadcast.comment(commentOperation, privateKey);
+    const props = await this.call<ChainProperties>('get_dynamic_global_properties', []);
+    const blockId = hexToBytes(props.head_block_id);
+    const transaction = signTransaction(
+      {
+        expiration: new Date(Date.parse(`${props.time}Z`) + EXPIRE_TIME).toISOString().slice(0, -5),
+        extensions: [],
+        operations,
+        ref_block_num: props.head_block_number & 0xffff,
+        ref_block_prefix: new DataView(blockId.buffer).getUint32(4, true),
+      },
+      privateKey,
+    );
+
+    return this.broadcastTransaction(transaction);
+  }
+
+  private async broadcastTransaction(transaction: SignedTransaction): Promise<BroadcastResult> {
+    const body = rpcBody('broadcast_transaction_synchronous', [transaction]);
+
+    // Unless the node says why it refused, the transaction may have reached the chain.
+    let json: Partial<SteemitRPCError> & { result?: BroadcastResult };
+    try {
+      json = (JSON.parse(await this.send(body)) ?? {}) as typeof json;
+    } catch (error) {
+      throw mayBePublished(error);
+    }
+
+    if (json.error) {
+      const error = toError(json as SteemitRPCError);
+      const { data } = json.error;
+      throw (data as { stack?: unknown[] } | undefined)?.stack?.length
+        ? error
+        : mayBePublished(error);
+    }
+    if (json.result?.expired === true) {
+      throw new Error(
+        'The transaction expired. Check your Steemit blog before trying to publish again.',
+      );
+    }
+    if (!json.result?.id) {
+      throw mayBePublished(new Error('The reply of the Steem node could not be understood.'));
+    }
+    return json.result;
   }
 
   async getPost(username: string, permlink: string): Promise<SteemitContent> {
-    return (await this.client.database.call('get_content', [username, permlink])) as SteemitContent;
+    return this.call<SteemitContent>('get_content', [username, permlink]);
   }
 
   publishPost(post: SteemitPost, { rewardType }: SteemitPostOptions) {
@@ -142,11 +253,12 @@ export class SteemitClient {
     return this.broadcastPost(commentOperation, rewardType);
   }
 
-  createCommentOperation(post: SteemitPost): CommentOperation[1] {
+  createCommentOperation(post: SteemitPost): CommentOperation {
     const jsonMetadata: SteemitJsonMetadata = {
       format: 'markdown',
       app: this.appName,
-      tags: this.createTags(post),
+      // Cleaned here, because JSON.stringify escapes a lone surrogate.
+      tags: this.createTags(post)?.map(wellFormed),
     };
 
     return {
@@ -160,20 +272,8 @@ export class SteemitClient {
     };
   }
 
-  createPrivateKey(wif: string): PrivateKey {
-    try {
-      return PrivateKey.fromString(wif);
-    } catch {
-      // The library's own error can carry parts of the key.
-      throw new Error('The posting key is invalid.');
-    }
-  }
-
-  createCommentOptions(
-    data: CommentOperation[1],
-    rewardType: RewardType,
-  ): CommentOptionsOperation[1] {
-    const commentOptions: CommentOptionsOperation[1] = {
+  createCommentOptions(data: CommentOperation, rewardType: RewardType): CommentOptionsOperation {
+    const commentOptions: CommentOptionsOperation = {
       author: data.author,
       permlink: data.permlink,
       max_accepted_payout: '1000000.000 SBD',
