@@ -2,10 +2,10 @@ import { request } from 'obsidian';
 import { SteemitClient } from '../helpers/steemit-client';
 
 // The obsidian package ships types only, so the runtime parts are stubbed here.
-jest.mock('obsidian', () => ({ request: jest.fn() }), { virtual: true });
+vi.mock('obsidian', () => ({ request: vi.fn() }));
 
 const respond = (response: object) =>
-  jest.mocked(request).mockResolvedValueOnce(JSON.stringify(response));
+  vi.mocked(request).mockResolvedValueOnce(JSON.stringify(response));
 
 describe.each([
   ['getAllSubscriptions', () => new SteemitClient().getAllSubscriptions('tester')],

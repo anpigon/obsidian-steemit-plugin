@@ -8,9 +8,9 @@ import golden from './fixtures/dsteem-golden.json';
 import { randomWif, toWif } from './helpers/wif';
 
 // The obsidian package ships types only, so the runtime parts are stubbed here.
-jest.mock('obsidian', () => ({ request: jest.fn() }), { virtual: true });
+vi.mock('obsidian', () => ({ request: vi.fn() }));
 
-const mockRequest = jest.mocked(request);
+const mockRequest = vi.mocked(request);
 interface RPCBody {
   params: [string, string, SignedTransaction[]];
 }

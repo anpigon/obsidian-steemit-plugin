@@ -2,22 +2,18 @@ import type SteemitPlugin from '../main';
 import { SubmitConfirmModal } from '../ui/submit_confirm_modal';
 
 // The obsidian package ships types only, so the runtime parts are stubbed here.
-jest.mock(
-  'obsidian',
-  () => ({
-    Modal: class {},
-    Setting: class {},
-    Notice: class {},
-  }),
-  { virtual: true },
-);
+vi.mock('obsidian', () => ({
+  Modal: class {},
+  Setting: class {},
+  Notice: class {},
+}));
 
 const subscribed = [{ name: 'hive-1', title: 'Subscribed', role: 'guest', context: '' }];
 
 function categories(category: string, getMyCommunities: () => Promise<unknown>) {
   const plugin = { client: { getMyCommunities } };
   const post = { category, permlink: 'p', title: 't', body: 'b', tags: 'a' };
-  const modal = new SubmitConfirmModal(plugin as unknown as SteemitPlugin, post, jest.fn());
+  const modal = new SubmitConfirmModal(plugin as unknown as SteemitPlugin, post, vi.fn());
   return modal.getCommunityCategories(category);
 }
 
@@ -28,7 +24,7 @@ const failing = async () => {
 
 describe('community options', () => {
   beforeEach(() => {
-    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
   });
 
   it.each([

@@ -30,12 +30,12 @@ const secretsSeen: string[] = [];
 beforeEach(() => {
   logged = [];
   for (const method of ['log', 'warn', 'error', 'info', 'debug'] as const) {
-    jest.spyOn(console, method).mockImplementation((...args: unknown[]) => {
+    vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
       logged.push(args.map(String));
     });
   }
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 /** One computer: data.json, the Keychain, local storage and the running app. */
 function device(data: Partial<KeySettings>) {
@@ -46,7 +46,7 @@ function device(data: Partial<KeySettings>) {
     startedAt: 1000,
     dropWrites: false,
     notices: [] as string[],
-    lookup: jest.fn<Promise<Authorities | null>, [string]>(),
+    lookup: vi.fn<(username: string) => Promise<Authorities | null>>(),
     settings: {} as KeySettings,
     store: undefined as unknown as KeyStore,
     /** Turning the plugin off and on: same app window, so the same start time. */

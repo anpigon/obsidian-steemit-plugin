@@ -20,7 +20,7 @@
     "rootDir": ".",
     "types": [
       "node",
-      "jest"
+      "vitest/globals"
     ]
   },
   "include": [
