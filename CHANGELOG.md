@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [0.5.2](https://github.com/anpigon/obsidian-steemit-plugin/compare/0.5.1...0.5.2) (2026-12-24)
+
+
+### Changes
+
+* the unmaintained `dsteem` library is replaced with a small signer of the plugin's own, built on the `@noble` cryptography packages ([#21](https://github.com/anpigon/obsidian-steemit-plugin/pull/21)). This removes the `elliptic` package, which has a security advisory without a fix, and makes the plugin about 80% smaller. Your settings, stored key and posts do not change.
+* a post is sent once and is never resent automatically. If the result is unknown, the message says that the post may already have been published, so check your blog before you try again.
+* when Steem refuses a post, or a post or your account cannot be read, the error is shown right away instead of after repeated attempts
+
 ## [0.5.1](https://github.com/anpigon/obsidian-steemit-plugin/compare/0.5.0...0.5.1) (2026-12-23)
 
 
