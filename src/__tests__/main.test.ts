@@ -1,10 +1,12 @@
-import { PrivateKey } from 'dsteem/lib/crypto';
-import { randomBytes } from 'crypto';
-import type { MarkdownView, TFile } from 'obsidian';
+import { secp256k1 } from '@noble/curves/secp256k1.js';
+import { hexToBytes } from '@noble/hashes/utils.js';
+import { MarkdownView, request, RequestUrlParam, TFile } from 'obsidian';
 import { Publisher } from '../helpers/publisher';
+import { parsePrivateKey, SignedTransaction, transactionDigest } from '../helpers/steem-crypto';
 import { SteemitClient } from '../helpers/steemit-client';
 import SteemitPlugin from '../main';
 import { RewardType } from '../types';
+import { randomWif } from './helpers/wif';
 
 const mockNotice = jest.fn();
 
@@ -97,7 +99,7 @@ describe('Import from URL', () => {
 
 describe('Publishing', () => {
   it('signs with the key from the Keychain, not with anything in data.json', async () => {
-    const key = PrivateKey.fromSeed(randomBytes(32).toString('hex')).toString();
+    const key = randomWif();
     const note = { category: 'kr', permlink: 'p', title: 't', body: 'b', tags: '' };
     jest.spyOn(Publisher.prototype, 'generate').mockResolvedValue(note);
     const plugin = new (SteemitPlugin as unknown as new () => SteemitPlugin)();
@@ -110,14 +112,31 @@ describe('Publishing', () => {
     });
 
     await plugin.publishSteemit({} as TFile);
-    // Nothing is sent: the broadcast is replaced before the post is published.
-    const comment = jest.fn().mockResolvedValue({ id: 'stub' });
-    Object.assign((plugin.client as unknown as { client: object }).client, {
-      broadcast: { comment },
-    });
+    // Nothing is sent: `request` is a mock, which answers in place of the node.
+    const props = {
+      head_block_number: 1,
+      head_block_id: '00'.repeat(20),
+      time: '2026-01-01T00:00:00',
+    };
+    jest
+      .mocked(request)
+      .mockReset()
+      .mockResolvedValueOnce(JSON.stringify({ result: props }))
+      .mockResolvedValueOnce(JSON.stringify({ result: { id: 'stub', expired: false } }));
     await plugin.client?.publishPost(note, { rewardType: RewardType.DEFAULT });
 
-    const signedWith = comment.mock.calls[0]?.[1] as PrivateKey | undefined;
-    expect(signedWith?.toString() === key).toBe(true);
+    const [, broadcast] = jest.mocked(request).mock.calls;
+    const { params } = JSON.parse((broadcast?.[0] as RequestUrlParam).body as string) as {
+      params: [string, string, SignedTransaction[]];
+    };
+    const { signatures, ...transaction } = params[2][0];
+    const compact = hexToBytes(signatures[0]);
+    // The header byte is the recovery number plus 31.
+    compact[0] -= 31;
+    const recovered = secp256k1.recoverPublicKey(compact, transactionDigest(transaction), {
+      prehash: false,
+    });
+    // The public key of the key in the Keychain.
+    expect(recovered).toEqual(secp256k1.getPublicKey(parsePrivateKey(key)));
   });
 });

@@ -4,7 +4,7 @@
 
 Publishing sends a signed post to the public Steem blockchain. It cannot be undone, and every version of a post stays in the chain's history.
 
-- Do not call the real `client.broadcast` (`src/helpers/steemit-client.ts`). In tests, replace the broadcast with a stub and check the operation that would be sent.
+- Do not call the real `SteemitClient.send` (`src/helpers/steemit-client.ts`), the only place that sends to Steem. In tests, replace it or Obsidian's `request` with a stub and check the operation that would be sent.
 - Do not use a real account or posting key. Never print, commit or screenshot a key.
 - Reading public posts, for example with **Import from URL**, is fine.
 

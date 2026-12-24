@@ -1,14 +1,15 @@
-import { PrivateKey } from 'dsteem/lib/crypto';
 import { randomBytes } from 'crypto';
 
 import Encrypt from '../helpers/encrypt';
 import { Authorities, KeySettings, KeyStore, MESSAGES } from '../helpers/key-store';
+import { parsePrivateKey, publicKeyFrom } from '../helpers/steem-crypto';
+import { randomWif } from './helpers/wif';
 
 // Every key here is random and belongs to no account. Assertions compare with `===` and check
 // booleans, so a failing test never prints a key.
 function newKey() {
-  const key = PrivateKey.fromSeed(randomBytes(32).toString('hex'));
-  return { wif: key.toString(), pub: key.createPublic().toString() };
+  const wif = randomWif();
+  return { wif, pub: publicKeyFrom(parsePrivateKey(wif)) };
 }
 type Key = ReturnType<typeof newKey>;
 const NAME = 'steemit-posting-key';

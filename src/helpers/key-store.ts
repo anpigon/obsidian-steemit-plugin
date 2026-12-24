@@ -1,6 +1,5 @@
-import { PrivateKey } from 'dsteem/lib/crypto';
-
 import Encrypt from './encrypt';
+import { parsePrivateKey, publicKeyFrom } from './steem-crypto';
 
 export interface Authorities {
   owner: { key_auths: [string, number][] };
@@ -70,7 +69,7 @@ const UNREADABLE = 'unreadable';
 
 export function publicKeyOf(wif: string): string | null {
   try {
-    return PrivateKey.fromString(wif).createPublic().toString();
+    return publicKeyFrom(parsePrivateKey(wif));
   } catch {
     return null;
   }
