@@ -3,21 +3,17 @@ import { Publisher } from '../helpers/publisher';
 import { SteemitClient } from '../helpers/steemit-client';
 import type SteemitPlugin from '../main';
 
-const mockNotice = jest.fn();
+const mockNotice = vi.fn();
 
-jest.mock(
-  'obsidian',
-  () => ({
-    Notice: class {
-      constructor(message: string) {
-        mockNotice(message);
-      }
-    },
-    getLinkpath: (path: string) => path,
-    request: jest.fn(),
-  }),
-  { virtual: true },
-);
+vi.mock('obsidian', () => ({
+  Notice: class {
+    constructor(message: string) {
+      mockNotice(message);
+    }
+  },
+  getLinkpath: (path: string) => path,
+  request: vi.fn(),
+}));
 
 function generate(note: string) {
   const plugin = {
@@ -59,11 +55,11 @@ describe('Publisher.generate with Dataview and links', () => {
   function stubDataview(result: { type: string; headers?: string[]; values: unknown }) {
     const api = {
       tryQuery: async () => result,
-      markdownList: jest.fn((values: unknown[]) => values.join('\n')),
-      markdownTable: jest.fn((headers: string[], values: unknown[][]) =>
+      markdownList: vi.fn((values: unknown[]) => values.join('\n')),
+      markdownTable: vi.fn((headers: string[], values: unknown[][]) =>
         [headers, ...values].map(row => row.join(' | ')).join('\n'),
       ),
-      markdownTaskList: jest.fn((values: unknown) => 'tasks'),
+      markdownTaskList: vi.fn((values: unknown) => 'tasks'),
     };
     dataviewWindow.DataviewAPI = api;
     return api;
@@ -172,7 +168,7 @@ describe('Publisher.generate with Dataview and links', () => {
   });
 
   it('leaves a calendar block as it is and tells the user', async () => {
-    const log = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     stubDataview({ type: 'calendar', values: [] });
     const result = await generate(query);
     expect(result.body).toBe(query);

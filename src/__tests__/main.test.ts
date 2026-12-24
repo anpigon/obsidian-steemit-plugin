@@ -8,30 +8,26 @@ import SteemitPlugin from '../main';
 import { RewardType } from '../types';
 import { randomWif } from './helpers/wif';
 
-const mockNotice = jest.fn();
+const mockNotice = vi.fn();
 
 // The obsidian package ships types only, so the runtime parts are stubbed here.
-jest.mock(
-  'obsidian',
-  () => ({
-    Plugin: class {
-      manifest = { id: 'obsidian-steemit', version: 'test' };
-    },
-    PluginSettingTab: class {},
-    Modal: class {},
-    Setting: class {},
-    MarkdownView: class {},
-    Notice: class {
-      constructor(message: string) {
-        mockNotice(message);
-      }
-    },
-    stringifyYaml: (value: unknown) => `${JSON.stringify(value)}\n`,
-    getLinkpath: (path: string) => path,
-    request: jest.fn(),
-  }),
-  { virtual: true },
-);
+vi.mock('obsidian', () => ({
+  Plugin: class {
+    manifest = { id: 'obsidian-steemit', version: 'test' };
+  },
+  PluginSettingTab: class {},
+  Modal: class {},
+  Setting: class {},
+  MarkdownView: class {},
+  Notice: class {
+    constructor(message: string) {
+      mockNotice(message);
+    }
+  },
+  stringifyYaml: (value: unknown) => `${JSON.stringify(value)}\n`,
+  getLinkpath: (path: string) => path,
+  request: vi.fn(),
+}));
 
 const post = {
   author: 'author',
@@ -51,9 +47,9 @@ const missingPost = {
 };
 
 async function importFrom(url: string, response: typeof post) {
-  const getPost = jest.spyOn(SteemitClient.prototype, 'getPost').mockResolvedValue(response);
+  const getPost = vi.spyOn(SteemitClient.prototype, 'getPost').mockResolvedValue(response);
   const original = `---\nurl: ${url}\n---\nMy note`;
-  const setValue = jest.fn();
+  const setValue = vi.fn();
   const view = {
     file: {} as TFile,
     getMode: () => 'source',
@@ -69,9 +65,9 @@ async function importFrom(url: string, response: typeof post) {
 
 describe('Import from URL', () => {
   beforeEach(() => {
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
     mockNotice.mockClear();
-    jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
   });
 
   it.each(['https://steemit.com/kr/@author/my-post', 'https://steemit.com/@author/my-post'])(
@@ -101,11 +97,11 @@ describe('Publishing', () => {
   it('signs with the key from the Keychain, not with anything in data.json', async () => {
     const key = randomWif();
     const note = { category: 'kr', permlink: 'p', title: 't', body: 'b', tags: '' };
-    jest.spyOn(Publisher.prototype, 'generate').mockResolvedValue(note);
+    vi.spyOn(Publisher.prototype, 'generate').mockResolvedValue(note);
     const plugin = new (SteemitPlugin as unknown as new () => SteemitPlugin)();
     Object.assign(plugin, {
       app: {
-        secretStorage: { getSecret: () => key, setSecret: jest.fn() },
+        secretStorage: { getSecret: () => key, setSecret: vi.fn() },
         loadLocalStorage: () => null,
       },
       settings: { username: 'tester', password: '', secretName: 'steemit-posting-key' },
@@ -118,14 +114,13 @@ describe('Publishing', () => {
       head_block_id: '00'.repeat(20),
       time: '2026-01-01T00:00:00',
     };
-    jest
-      .mocked(request)
+    vi.mocked(request)
       .mockReset()
       .mockResolvedValueOnce(JSON.stringify({ result: props }))
       .mockResolvedValueOnce(JSON.stringify({ result: { id: 'stub', expired: false } }));
     await plugin.client?.publishPost(note, { rewardType: RewardType.DEFAULT });
 
-    const [, broadcast] = jest.mocked(request).mock.calls;
+    const [, broadcast] = vi.mocked(request).mock.calls;
     const { params } = JSON.parse((broadcast?.[0] as RequestUrlParam).body as string) as {
       params: [string, string, SignedTransaction[]];
     };
