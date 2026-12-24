@@ -21,20 +21,15 @@ overrides:
   form-data@>=4.0.0 <4.0.6: ^4.0.6
   '@tootallnate/once@>=2.0.0 <2.0.1': ^2.0.1
   lodash@>=4.0.0 <4.18.0: ^4.18.0
+  parse5@>=7.0.0 <8.1.1: ^8.1.1
   picomatch@>=2.0.0 <2.3.2: ^2.3.2
   yaml@>=2.0.0 <2.8.3: ^2.8.3
   flatted@>=3.0.0 <3.4.2: ^3.4.2
   glob@>=9.0.0 <14.0.6: ^14.0.6
   minimatch@>=9.0.0 <11.0.10: 11.0.10
   minimatch@>=3.0.0 <3.1.4: ^3.1.4
-  bn.js@>=4.0.0 <4.12.3: ^4.12.3
   ajv@>=6.0.0 <6.14.0: ^6.14.0
-  sha.js@>=2.0.0 <2.4.12: ^2.4.12
-  cipher-base@>=1.0.0 <1.0.5: ^1.0.5
-  base-x@>=3.0.0 <3.0.11: ^3.0.11
   '@babel/helpers@>=7.0.0 <7.26.10': ^7.26.10
-  elliptic@>=6.0.0 <6.6.1: ^6.6.1
-  secp256k1@>=3.0.0 <3.8.1: ^3.8.1
 
 importers:
 
@@ -1393,13 +1388,9 @@ packages:
   emoji-regex@8.0.0:
     resolution: {integrity: sha512-MSjYzcWNOA0ewAHpz0MxpYFvwg6yjy1NG3xteoqz644VCo/RPgnr1/GGt+ic3iJTzQ8Eu3TdM14SawnVUmGE6A==}
 
-  entities@4.5.0:
-    resolution: {integrity: sha512-V0hjH4dGPh9Ao5p0MoRY6BVqtwCjhz6vI5LT8AJ55H+4g9/4vbHx1I54fS0XuclLhDHArPQCiMjDxjaL8fPxhw==}
-    engines: {node: '>=0.12'}
-
-  entities@6.0.1:
-    resolution: {integrity: sha512-aN97NXWF6AWBTahfVOIrB/NShkzi5H7F9r1s9mD3cDj4Ko5f2qhhVoYMibXF7GlLveb/D2ioWay8lxI97Ven3g==}
-    engines: {node: '>=0.12'}
+  entities@9.0.0:
+    resolution: {integrity: sha512-oJFNDJg3kTPwAD1cNn2+WmUq4wFoo09npc3Ydf1D7ED4smRiWrsKnaLxykrTWgyGEcusc87P5dxlAleol9kpkg==}
+    engines: {node: '>=20.19.0'}
 
   error-ex@1.3.2:
     resolution: {integrity: sha512-7dFHNmqeFSEt2ZBsCriorKnn3Z2pj+fd9kmI6QoWw4//DL+icEBfc0U7qJCisqrTsKTjw4fNFy2pW9OqStD84g==}
@@ -2141,11 +2132,8 @@ packages:
     resolution: {integrity: sha512-ayCKvm/phCGxOkYRSCM82iDwct8/EonSEgCSxWxD7ve6jHggsFl4fZVQBPRNgQoKiuV/odhFrGzQXZwbifC8Rg==}
     engines: {node: '>=8'}
 
-  parse5@7.1.2:
-    resolution: {integrity: sha512-Czj1WaSVpaoj0wbhMzLmWD69anp2WH7FXMB9n1Sy8/ZFF9jolSQVMu1Ij5WIyGmcBmhk7EOndpO4mIpihVqAXw==}
-
-  parse5@7.3.0:
-    resolution: {integrity: sha512-IInvU7fabl34qmi9gY8XOVxhYyMyuH2xUNpb2q8/Y+7552KlejkRvqvD19nMoUW/uQGGbqNpA6Tufu5FL5BZgw==}
+  parse5@8.1.1:
+    resolution: {integrity: sha512-EcR/6WDcU7b2N3vQSxKALCk9lXGtUMQxXio008OEMBE0kavu/7JLfBEeFPzi43nMqVDSbEn3QCK+BMCc9zO//w==}
 
   path-exists@3.0.0:
     resolution: {integrity: sha512-bpC7GYwiDYQ4wYLe+FA8lhRjhQCMcQGuSgGGqDkg/QerRWw9CmGRT0iSOVRSZJ29NMLZgIzqaljJ63oaL4NIJQ==}
@@ -3425,7 +3413,7 @@ snapshots:
     dependencies:
       '@types/node': 20.19.43
       '@types/tough-cookie': 4.0.5
-      parse5: 7.1.2
+      parse5: 8.1.1
 
   '@types/json-schema@7.0.15': {}
 
@@ -4014,9 +4002,7 @@ snapshots:
 
   emoji-regex@8.0.0: {}
 
-  entities@4.5.0: {}
-
-  entities@6.0.1: {}
+  entities@9.0.0: {}
 
   error-ex@1.3.2:
     dependencies:
@@ -4724,7 +4710,7 @@ snapshots:
       https-proxy-agent: 7.0.6
       is-potential-custom-element-name: 1.0.1
       nwsapi: 2.2.28
-      parse5: 7.3.0
+      parse5: 8.1.1
       rrweb-cssom: 0.8.0
       saxes: 6.0.0
       symbol-tree: 3.2.4
@@ -4970,13 +4956,9 @@ snapshots:
       json-parse-even-better-errors: 2.3.1
       lines-and-columns: 1.2.4
 
-  parse5@7.1.2:
+  parse5@8.1.1:
     dependencies:
-      entities: 4.5.0
-
-  parse5@7.3.0:
-    dependencies:
-      entities: 6.0.1
+      entities: 9.0.0
 
   path-exists@3.0.0: {}
 
