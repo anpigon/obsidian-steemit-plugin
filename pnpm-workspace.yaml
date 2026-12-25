@@ -18,5 +18,5 @@ overrides:
 allowBuilds:
   esbuild: false
 
-# pnpm 11 and later do not read this from .npmrc
+# pnpm 12 does not read this from .npmrc
 engineStrict: true
