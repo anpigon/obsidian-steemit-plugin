@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [0.5.3](https://github.com/anpigon/obsidian-steemit-plugin/compare/0.5.2...0.5.3) (2026-12-25)
+
+
+### Bug Fixes
+
+* the publish window warns you when a Dataview query in your post may show a field, tag or link that is written inside a private `%%` comment ([#25](https://github.com/anpigon/obsidian-steemit-plugin/pull/25)). It names the field and the note, and you can cancel or choose **Publish anyway**. Earlier versions published such text without a warning, so check your earlier posts if you publish notes with Dataview queries.
+
+### Known limits
+
+* the check goes by name, so it can also warn about text that is not private
+* `FROM #tag` and `file.inlinks` can reveal that a note has a hidden tag or link. There is no warning for that.
+
 ## [0.5.2](https://github.com/anpigon/obsidian-steemit-plugin/compare/0.5.1...0.5.2) (2026-12-24)
 
 
