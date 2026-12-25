@@ -57,3 +57,5 @@ comment, cool!
 ```
 
 Dataview also reads the fields, tags and links inside comments. If a Dataview query in your post may show one of them, the publish window tells you which field and note it is before you publish. The check goes by name, so it can also warn about text that is not private.
+
+For this check, the plugin reads all notes in your vault, but only when you publish a note that has a Dataview query. The check runs on your device, and the names it finds are not sent anywhere.
