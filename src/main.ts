@@ -161,16 +161,22 @@ export default class SteemitPlugin extends Plugin {
         throw Error('Set your Steemit username and posting key in the plugin settings.');
       }
 
-      const post = await new Publisher(this).generate(file);
+      const publisher = new Publisher(this);
+      const post = await publisher.generate(file);
       if (!post.body) {
         throw new Error('Content is empty.');
       }
 
       this.client = new SteemitClient(this.settings.username, postingKey);
 
-      new SubmitConfirmModal(this, post, (post, postOptions) => {
-        void this.publishAndUpdate(post, postOptions, file);
-      }).open();
+      new SubmitConfirmModal(
+        this,
+        post,
+        (post, postOptions) => {
+          void this.publishAndUpdate(post, postOptions, file);
+        },
+        publisher.warnings,
+      ).open();
     } catch (e) {
       new Notice(String(e));
     }

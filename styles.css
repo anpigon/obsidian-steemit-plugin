@@ -16,6 +16,19 @@
 }
 
 /* modal */
+.steem-plugin__warning {
+  max-height: 200px;
+  overflow-y: auto;
+  margin-bottom: var(--size-4-4);
+  padding: var(--size-4-2) var(--size-4-4);
+  border: 1px solid var(--text-warning);
+  border-radius: var(--radius-m);
+  user-select: text;
+}
+.steem-plugin__warning p,
+.steem-plugin__warning ul {
+  margin: 0;
+}
 .steem-plugin.modal-content .setting-item.no-border {
   padding-top: 0;
   border: 0;

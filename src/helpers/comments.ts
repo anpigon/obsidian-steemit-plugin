@@ -62,12 +62,14 @@ function findCodeSpanEnd(line: string, from: number, length: number) {
 // has to close on the same line, or the rest of the note is hidden.
 function scanLine(line: string, inComment: boolean) {
   let text = '';
+  const hidden: string[] = [];
   let position = 0;
   let hideRest = false;
 
   while (position < line.length) {
     if (inComment) {
       const end = line.indexOf('%%', position);
+      hidden.push(line.slice(position, end < 0 ? undefined : end));
       if (end < 0) break;
       position = end + 2;
       inComment = false;
@@ -77,6 +79,7 @@ function scanLine(line: string, inComment: boolean) {
         inComment = true;
       } else {
         const end = line.indexOf('%%', position + 2);
+        hidden.push(line.slice(position + 2, end < 0 ? undefined : end));
         if (end < 0) {
           hideRest = true;
           break;
@@ -98,12 +101,14 @@ function scanLine(line: string, inComment: boolean) {
     }
   }
 
-  return { text, inComment, hideRest };
+  return { text, hidden, inComment, hideRest };
 }
 
+/** Removes the comments. `hidden` has the text of the comments, split by line. */
 export function stripObsidianComments(content: string) {
   const lines = content.split(/(?<=\n)/);
   let result = '';
+  const hidden: string[] = [];
   let inComment = false;
   let fence: Fence | null = null;
   let inList = false;
@@ -137,9 +142,13 @@ export function stripObsidianComments(content: string) {
     } else {
       const scanned = scanLine(line, inComment);
       result += scanned.text;
+      hidden.push(...scanned.hidden);
       inComment = scanned.inComment;
       hideRest = scanned.hideRest;
-      if (hideRest) break;
+      if (hideRest) {
+        for (const rest of lines.slice(index + 1)) hidden.push(rest);
+        break;
+      }
 
       if (!startsInComment && !blank) {
         inIndentedCode = false;
@@ -151,5 +160,5 @@ export function stripObsidianComments(content: string) {
     afterBlank = blank;
   }
 
-  return { content: result, unclosed: inComment || hideRest };
+  return { content: result, hidden, unclosed: inComment || hideRest };
 }

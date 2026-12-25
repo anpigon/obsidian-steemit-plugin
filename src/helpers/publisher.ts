@@ -2,6 +2,7 @@ import { FrontMatterCache, Notice, TFile, getLinkpath } from 'obsidian';
 import type SteemitPlugin from '../main';
 import { makeDefaultPermlink, stripFrontmatter, stripObsidianComments } from './utils';
 import { stripValueComments } from './dataview';
+import { type RenderedQuery, findCommentLeaks, readCommentData } from './comment-leaks';
 import { SteemitPost } from '../types';
 
 type DataviewResult =
@@ -40,6 +41,9 @@ async function queryMarkdown(dataview: DataviewApi, query: string, originFile: s
 }
 
 export class Publisher {
+  /** What the user should know before publishing. Kept apart from the post, which is sent to Steem. */
+  warnings: string[] = [];
+
   constructor(private readonly plugin: SteemitPlugin) {}
 
   async generate(file: TFile): Promise<SteemitPost> {
@@ -78,6 +82,7 @@ export class Publisher {
     const matches = text.matchAll(dataViewRegex);
     if (!matches) return text;
 
+    const rendered: RenderedQuery[] = [];
     let result = text.toString();
     for (const queryBlock of matches) {
       try {
@@ -88,6 +93,7 @@ export class Publisher {
           const markdown = await queryMarkdown(dataview, query, file.path);
           const { content } = stripObsidianComments(markdown);
           result = result.replace(block, () => content);
+          rendered.push({ query, markdown: content });
         }
       } catch (err) {
         console.error(err);
@@ -95,6 +101,13 @@ export class Publisher {
           'Unable to render dataview query. Please update the dataview plugin to the latest version.',
         );
       }
+    }
+    if (rendered.length) {
+      const { notes, unreadable } = await readCommentData(this.plugin.app.vault);
+      this.warnings = [
+        ...findCommentLeaks(rendered, notes),
+        ...unreadable.map(name => `"${name}" could not be checked for private text.`),
+      ];
     }
     return result;
   }

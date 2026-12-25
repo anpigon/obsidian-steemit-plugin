@@ -18,7 +18,7 @@ vi.mock('obsidian', () => ({
 function generate(note: string) {
   const plugin = {
     app: {
-      vault: { read: async () => note },
+      vault: { read: async () => note, getMarkdownFiles: () => [] },
       metadataCache: { getFileCache: () => null },
     },
   };
@@ -71,7 +71,7 @@ describe('Publisher.generate with Dataview and links', () => {
     const linked = linkedFrontMatter === null ? null : { extension: 'md' };
     const plugin = {
       app: {
-        vault: { read: async () => note },
+        vault: { read: async () => note, getMarkdownFiles: () => [] },
         metadataCache: {
           getFileCache: (file: object) =>
             file === linked ? { frontmatter: linkedFrontMatter } : null,

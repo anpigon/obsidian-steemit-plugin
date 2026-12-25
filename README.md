@@ -55,3 +55,5 @@ comment, cool!
 ```plaintext
 %% This is an in-line comment. %%
 ```
+
+Dataview also reads the fields, tags and links inside comments. If a Dataview query in your post may show one of them, the publish window tells you which field and note it is before you publish. The check goes by name, so it can also warn about text that is not private.

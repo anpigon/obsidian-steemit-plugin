@@ -18,6 +18,7 @@ export class SubmitConfirmModal extends Modal {
     readonly plugin: SteemitPlugin,
     readonly postData: SteemitPost,
     readonly callback: (variables: SteemitPost, postOptions: SteemitPostOptions) => void,
+    readonly warnings: string[] = [],
   ) {
     super(plugin.app);
     this.initializePostOptions();
@@ -78,7 +79,16 @@ export class SubmitConfirmModal extends Modal {
     }
   }
 
+  private createWarning(contentEl: HTMLElement) {
+    const warning = contentEl.createDiv({ cls: 'steem-plugin__warning' });
+    warning.createEl('p', { text: 'This post may include private text:' });
+    const list = warning.createEl('ul');
+    for (const text of this.warnings) list.createEl('li', { text });
+  }
+
   createUI(contentEl: HTMLElement, communityCategories: Record<string, string>) {
+    if (this.warnings.length) this.createWarning(contentEl);
+
     // get my community categories
     new Setting(contentEl)
       .setName('Community')
@@ -137,7 +147,7 @@ export class SubmitConfirmModal extends Modal {
       })
       .addButton(btn => {
         btn.setCta();
-        btn.setButtonText('Publish');
+        btn.setButtonText(this.warnings.length ? 'Publish anyway' : 'Publish');
         btn.onClick(() => this.handleSubmit());
       });
   }

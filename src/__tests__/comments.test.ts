@@ -36,7 +36,7 @@ describe('unclosed comments', () => {
     ['visible %% secret\nmore secret', 'visible '],
     ['%%a%% visible %% secret', ' visible '],
   ])('hides everything after the marker in %j', (input, expected) => {
-    expect(stripObsidianComments(input)).toEqual({ content: expected, unclosed: true });
+    expect(stripObsidianComments(input)).toMatchObject({ content: expected, unclosed: true });
   });
 
   // A stray marker must not turn a later comment inside out.
@@ -45,14 +45,14 @@ describe('unclosed comments', () => {
     ['a %% b\nc %%secret%% d', 'a '],
     ['- %% secret\nmore %%\nend', '- '],
   ])('does not reopen the note after a stray marker in %j', (input, expected) => {
-    expect(stripObsidianComments(input)).toEqual({ content: expected, unclosed: true });
+    expect(stripObsidianComments(input)).toMatchObject({ content: expected, unclosed: true });
   });
 
   it.each([
     ['  %% secret\nmore %%\nend', '  \nend'],
     ['> %% secret\n> more %%\nend', '> \nend'],
   ])('reads %j as a block comment', (input, expected) => {
-    expect(stripObsidianComments(input)).toEqual({ content: expected, unclosed: false });
+    expect(stripObsidianComments(input)).toMatchObject({ content: expected, unclosed: false });
   });
 
   it('reports closed comments as closed', () => {
