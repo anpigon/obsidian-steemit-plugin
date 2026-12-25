@@ -17,3 +17,6 @@ overrides:
 # None of these install scripts are needed to build, lint or test
 allowBuilds:
   esbuild: false
+
+# pnpm 12 does not read this from .npmrc
+engineStrict: true

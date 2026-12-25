@@ -21,7 +21,7 @@
   },
   "engines": {
     "node": "^22.22.2 || ^24.15.0 || >=26",
-    "pnpm": ">=10.34.10",
+    "pnpm": ">=12.30.1",
     "yarn": "please use pnpm",
     "npm": "please use pnpm"
   },
@@ -50,5 +50,5 @@
     "typescript-eslint": "^8.77.0",
     "vitest": "^5.1.2"
   },
-  "packageManager": "pnpm@10.34.10"
+  "packageManager": "pnpm@12.30.1"
 }
