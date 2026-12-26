@@ -299,6 +299,15 @@ export class SteemitClient {
     return this.call<SteemitContent>('get_content', [username, permlink]);
   }
 
+  /**
+   * Up to 100 posts of an account, newest first, without reposts and comments. The first one is the
+   * post of `startPermlink`, when given.
+   */
+  getPostsByAuthor(author: string, startPermlink = ''): Promise<SteemitContent[]> {
+    // The node ignores the date, which is the third parameter.
+    return this.call('get_discussions_by_author_before_date', [author, startPermlink, '', 100]);
+  }
+
   /** The user's own post or comment with this permlink, or null when there is none. */
   async findPost(permlink: string): Promise<SteemitContent | null> {
     const post = await this.getPost(this.username, permlink);
