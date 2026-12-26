@@ -27,6 +27,9 @@ export function addObsidianDom() {
     createDiv(this: HTMLElement, info?: ElementInfo) {
       return this.createEl('div', info);
     },
+    createSpan(this: HTMLElement, info?: ElementInfo) {
+      return this.createEl('span', info);
+    },
     setText(this: HTMLElement, text: string) {
       this.textContent = text;
     },
