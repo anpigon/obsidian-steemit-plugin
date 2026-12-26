@@ -40,6 +40,35 @@ export function parseSteemitUrl(url: string) {
   return { author: segments[at].slice(1), permlink: segments[at + 1] };
 }
 
+/** Address of a post, or null when the names are not ones the chain accepts. */
+export function postUrl(author: string, permlink: string) {
+  if (!/^[a-z][a-z0-9.-]+$/.test(author) || !/^[a-z0-9-]+$/.test(permlink)) return null;
+  return `https://steemit.com/@${author}/${permlink}`;
+}
+
+/** Address of the Steemit post that a `url` property points to, or null for anything else. */
+export function steemitPostUrl(url: unknown) {
+  if (typeof url !== 'string' || !/^https?:\/\/(www\.)?steemit\.com\//i.test(url.trim()))
+    return null;
+  const target = parseSteemitUrl(url);
+  return target && postUrl(target.author, target.permlink);
+}
+
+/**
+ * Saves the address when the note has no `url`, or one that points to the post it was published as
+ * before. Returns the `url` of the note.
+ */
+export function saveUrl(
+  frontMatter: Record<string, unknown>,
+  url: string,
+  previousUrl: string | null,
+) {
+  const current = frontMatter.url as string | string[] | null | undefined;
+  const isPrevious = previousUrl !== null && steemitPostUrl(current) === previousUrl;
+  if (!current?.toString().trim() || (isPrevious && previousUrl !== url)) frontMatter.url = url;
+  return frontMatter.url;
+}
+
 export function applyPostFrontMatter(
   frontMatter: Record<string, unknown>,
   post: Pick<SteemitPost, 'category' | 'title' | 'permlink' | 'tags'>,

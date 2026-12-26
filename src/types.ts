@@ -7,6 +7,8 @@ export interface SteemitFrontMatter extends FrontMatterCache {
   tags?: string[];
   tag?: string[];
   category?: string;
+  /** What was last published from the note, see postRecord. */
+  'steemit-record'?: string;
 }
 
 export enum RewardType {

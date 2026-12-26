@@ -150,7 +150,7 @@ export class Publisher {
                 result = result.replace(
                   linkMatch,
                   () =>
-                    `[${title || prettyName}](/@${this.plugin.settings?.username ?? ''}/${permlink})`,
+                    `[${title || prettyName}](/@${this.plugin.settings?.username.trim() ?? ''}/${permlink})`,
                 );
               }
             } else {

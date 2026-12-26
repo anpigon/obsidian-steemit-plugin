@@ -1,4 +1,5 @@
-import { hexToBytes } from '@noble/hashes/utils.js';
+import { sha256 } from '@noble/hashes/sha2.js';
+import { bytesToHex, hexToBytes, utf8ToBytes } from '@noble/hashes/utils.js';
 import { request } from 'obsidian';
 
 import {
@@ -20,7 +21,7 @@ import {
   SignedTransaction,
   signTransaction,
 } from './steem-crypto';
-import { splitTags } from './utils';
+import { postUrl, splitTags } from './utils';
 
 export interface MyCommunity {
   name: string;
@@ -36,6 +37,9 @@ export interface SteemitContent {
   permlink: string;
   body: string;
   json_metadata: string;
+  /** Empty for a post, set for a comment. */
+  parent_author?: string;
+  parent_permlink?: string;
 }
 
 export interface BroadcastResult {
@@ -99,6 +103,41 @@ const wellFormedComment = (comment: CommentOperation): CommentOperation => ({
   json_metadata: wellFormed(comment.json_metadata),
 });
 
+function parseMetadata(json: string): Record<string, unknown> {
+  try {
+    const metadata = JSON.parse(json) as unknown;
+    if (metadata && typeof metadata === 'object' && !Array.isArray(metadata)) {
+      return metadata as Record<string, unknown>;
+    }
+  } catch {
+    // Any app can write this field, so it may not be readable.
+  }
+  return {};
+}
+
+const recordAddress = (author: string, permlink: string) => `${author}/${permlink}#`;
+
+/** Whether a record describes the post at this address, and not another one. */
+export const isRecordOf = (record: string | undefined, author: string, permlink: string) =>
+  !!record?.startsWith(recordAddress(author, permlink));
+
+/** Address of the post that a record describes, or null when it is not a record. */
+export function recordUrl(record: unknown) {
+  const match = typeof record === 'string' && /^([^/]+)\/([^/#]+)#[0-9a-f]{16}$/.exec(record);
+  return match ? postUrl(match[1], match[2]) : null;
+}
+
+/** Address and short hash of a post as it is on Steem, to notice later changes. */
+export function postRecord(
+  post: Pick<SteemitContent, 'author' | 'permlink' | 'title' | 'body' | 'json_metadata'>,
+) {
+  // Steemit's editor trims the title and the body.
+  const text = [post.title.trim(), post.body.trim()].map(wellFormed);
+  const content = JSON.stringify([...text, parseMetadata(post.json_metadata).tags ?? []]);
+  const hash = bytesToHex(sha256(utf8ToBytes(content))).slice(0, 16);
+  return recordAddress(post.author, post.permlink) + hash;
+}
+
 const rpcBody = (method: string, params: unknown[]) =>
   JSON.stringify({
     id: '0',
@@ -109,7 +148,7 @@ const rpcBody = (method: string, params: unknown[]) =>
 
 export class SteemitClient {
   constructor(
-    private readonly username: string = '',
+    readonly username: string = '',
     private readonly postingKey: string = '',
     private readonly appName: string = 'obsidian-steemit',
   ) {}
@@ -248,13 +287,34 @@ export class SteemitClient {
     return this.call<SteemitContent>('get_content', [username, permlink]);
   }
 
-  publishPost(post: SteemitPost, { rewardType }: SteemitPostOptions) {
-    const commentOperation = this.createCommentOperation(post);
-    return this.broadcastPost(commentOperation, rewardType);
+  /** The user's own post or comment with this permlink, or null when there is none. */
+  async findPost(permlink: string): Promise<SteemitContent | null> {
+    const post = await this.getPost(this.username, permlink);
+    // The API answers with empty fields, not an error, when there is no such post.
+    if (post?.author === '') return null;
+    const texts = [post?.title, post?.body, post?.json_metadata, post?.category] as unknown[];
+    if (
+      post?.author !== this.username ||
+      post.permlink !== permlink ||
+      !texts.every(text => typeof text === 'string')
+    ) {
+      throw new Error('The reply of the Steem node could not be understood.');
+    }
+    return post;
   }
 
-  createCommentOperation(post: SteemitPost): CommentOperation {
+  /** Pass the existing post to update it. */
+  publishPost(post: SteemitPost, { rewardType }: SteemitPostOptions, existing?: SteemitContent) {
+    const commentOperation = this.createCommentOperation(post, existing);
+    // The chain refuses the whole edit when comment_options would raise a limit, or lower the
+    // payout of a post with votes. Without them the post keeps the options it has.
+    return this.broadcastPost(commentOperation, existing ? RewardType.DEFAULT : rewardType);
+  }
+
+  createCommentOperation(post: SteemitPost, existing?: SteemitContent): CommentOperation {
     const jsonMetadata: SteemitJsonMetadata = {
+      // An edit replaces all metadata, so fields set by other apps are sent again.
+      ...parseMetadata(existing?.json_metadata ?? ''),
       format: 'markdown',
       app: this.appName,
       // Cleaned here, because JSON.stringify escapes a lone surrogate.
@@ -263,7 +323,13 @@ export class SteemitClient {
 
     return {
       parent_author: '', // Leave parent author empty
-      parent_permlink: post.category || jsonMetadata.tags?.[0] || 'steemit', // Main tag
+      // Main tag. The chain does not let an edit change it.
+      parent_permlink:
+        existing?.parent_permlink ||
+        existing?.category ||
+        post.category ||
+        jsonMetadata.tags?.[0] ||
+        'steemit',
       author: this.username, // Author
       permlink: post.permlink, // Permlink
       title: post.title, // Title

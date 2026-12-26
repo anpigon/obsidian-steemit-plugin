@@ -2,8 +2,14 @@ import { FrontMatterCache, MarkdownView, Notice, Plugin, stringifyYaml, TFile } 
 
 import { describeCheck, KeyStore } from './helpers/key-store';
 import { Publisher } from './helpers/publisher';
-import { SteemitClient } from './helpers/steemit-client';
-import { applyPostFrontMatter, parseSteemitUrl } from './helpers/utils';
+import { postRecord, recordUrl, SteemitClient, SteemitContent } from './helpers/steemit-client';
+import {
+  applyPostFrontMatter,
+  parseSteemitUrl,
+  postUrl,
+  saveUrl,
+  steemitPostUrl,
+} from './helpers/utils';
 import { DEFAULT_SETTINGS, SteemitSettingTab } from './settings';
 import { SteemitPluginSettings, SteemitPost, SteemitPostOptions } from './types';
 import { SubmitConfirmModal } from './ui/submit_confirm_modal';
@@ -12,6 +18,7 @@ export default class SteemitPlugin extends Plugin {
   readonly appName = `${this.manifest.id}/${this.manifest.version}`;
   client?: SteemitClient;
   private checkingKey = false;
+  private readonly publishing = new Set<TFile>();
 
   readonly keys = new KeyStore({
     settings: () => this.settings ?? DEFAULT_SETTINGS,
@@ -67,6 +74,22 @@ export default class SteemitPlugin extends Plugin {
       },
     });
 
+    this.addCommand({
+      id: 'open-published-post',
+      name: 'Open published post',
+      checkCallback: checking => {
+        const file = this.app.workspace.getActiveViewOfType(MarkdownView)?.file;
+        const url = file && this.getPublishedUrl(file);
+        if (!url) {
+          return false;
+        }
+        if (!checking) {
+          window.open(url, '_blank');
+        }
+        return true;
+      },
+    });
+
     // This adds a settings tab so the user can configure various aspects of the plugin
     this.addSettingTab(new SteemitSettingTab(this.app, this));
 
@@ -104,6 +127,15 @@ export default class SteemitPlugin extends Plugin {
     await this.saveData(this.settings);
   }
 
+  private getPublishedUrl(file: TFile) {
+    const frontMatter = new Publisher(this).getFrontMatter(file);
+    const permlink = frontMatter?.permlink as string | number | null | undefined;
+    return (
+      steemitPostUrl(frontMatter?.url) ??
+      postUrl(this.settings?.username.trim() ?? '', permlink?.toString() ?? '')
+    );
+  }
+
   async scrapSteemit(view: MarkdownView, file: TFile) {
     try {
       const frontmatter = new Publisher(this).getFrontMatter(file);
@@ -137,6 +169,8 @@ export default class SteemitPlugin extends Plugin {
         title: res.title,
         permlink: res.permlink,
         tags: metadata.tags,
+        // The note now has the text on Steemit, so an older record would give a false warning.
+        ...(res.author === this.settings?.username.trim() && { 'steemit-record': postRecord(res) }),
       });
       const content = `---\n${newFrontmatter}---\n${res.body}`;
 
@@ -175,7 +209,14 @@ export default class SteemitPlugin extends Plugin {
     }
   }
 
+  private isPublishing(file: TFile) {
+    if (!this.publishing.has(file)) return false;
+    new Notice('This note is still being published. Try again when that is done.');
+    return true;
+  }
+
   async publishSteemit(file: TFile) {
+    if (this.isPublishing(file)) return;
     try {
       const username = this.settings?.username.trim() ?? '';
       const postingKey = await this.getCheckedKey(username);
@@ -191,44 +232,83 @@ export default class SteemitPlugin extends Plugin {
         throw new Error('The account settings changed. Run the command again.');
       }
 
-      this.client = new SteemitClient(username, postingKey);
+      const client = new SteemitClient(username, postingKey);
+      this.client = client;
 
       new SubmitConfirmModal(
         this,
+        client,
         post,
-        (post, postOptions) => {
-          void this.publishAndUpdate(post, postOptions, file);
+        (post, postOptions, existing) => {
+          void this.publishAndUpdate(client, post, postOptions, file, existing);
         },
         publisher.warnings,
+        publisher.getFrontMatter(file)?.['steemit-record'] as unknown,
       ).open();
     } catch (e) {
       new Notice(String(e));
     }
   }
 
-  async publishAndUpdate(post: SteemitPost, postOptions: SteemitPostOptions, file: TFile) {
-    if (this.client) {
-      try {
-        const response = await this.client.publishPost(post, postOptions);
-        new Notice(`Post published successfully! ${response.id}`);
-      } catch (err) {
-        console.warn(err);
-        new Notice(String(err));
-        return;
-      }
-
-      try {
-        await this.updateFileContent(post, file);
-      } catch (err) {
-        console.warn(err);
-        new Notice("The post was published, but the note's properties could not be updated.");
-      }
+  async publishAndUpdate(
+    client: SteemitClient,
+    post: SteemitPost,
+    postOptions: SteemitPostOptions,
+    file: TFile,
+    existing?: SteemitContent,
+  ) {
+    // Checked again, because a window that was opened earlier can still be submitted.
+    if (this.isPublishing(file)) return;
+    this.publishing.add(file);
+    try {
+      await this.sendAndSave(client, post, postOptions, file, existing);
+    } finally {
+      this.publishing.delete(file);
     }
   }
 
-  async updateFileContent(post: SteemitPost, file: TFile) {
+  private async sendAndSave(
+    client: SteemitClient,
+    post: SteemitPost,
+    postOptions: SteemitPostOptions,
+    file: TFile,
+    existing?: SteemitContent,
+  ) {
+    const url = postUrl(client.username, post.permlink);
+    try {
+      await client.publishPost(post, postOptions, existing);
+      const message = createFragment(el => {
+        el.appendText(`Post ${existing ? 'updated' : 'published'} successfully! `);
+        if (url) el.createEl('a', { text: 'Open post', href: url, attr: { target: '_blank' } });
+      });
+      new Notice(message, 10 * 1000);
+    } catch (err) {
+      console.warn(err);
+      new Notice(String(err));
+      return;
+    }
+
+    try {
+      const record = postRecord(client.createCommentOperation(post, existing));
+      const savedUrl = await this.updateFileContent(post, file, record, url);
+      const savedPost = steemitPostUrl(savedUrl);
+      if (savedPost && savedPost !== url) {
+        new Notice(`The note's url property was kept. It points to another post: ${savedPost}`);
+      }
+    } catch (err) {
+      console.warn(err);
+      new Notice("The post was published, but the note's properties could not be updated.");
+    }
+  }
+
+  async updateFileContent(post: SteemitPost, file: TFile, record: string, url: string | null) {
+    let savedUrl: unknown;
     await this.app.fileManager.processFrontMatter(file, (frontMatter: FrontMatterCache) => {
       applyPostFrontMatter(frontMatter, post);
+      const previousUrl = recordUrl(frontMatter['steemit-record']);
+      frontMatter['steemit-record'] = record;
+      if (url) savedUrl = saveUrl(frontMatter, url, previousUrl);
     });
+    return savedUrl;
   }
 }

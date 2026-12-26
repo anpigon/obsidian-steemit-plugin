@@ -1,6 +1,9 @@
 import {
   applyPostFrontMatter,
   parseSteemitUrl,
+  postUrl,
+  saveUrl,
+  steemitPostUrl,
   removeObsidianComments,
   stripFrontmatter,
 } from '../helpers/utils';
@@ -138,5 +141,94 @@ describe('parseSteemitUrl', () => {
     'https://steemit.com/@author/my-post/extra',
   ])('rejects %j', url => {
     expect(parseSteemitUrl(url)).toBeNull();
+  });
+});
+
+describe('postUrl', () => {
+  it('returns the address of a post', () => {
+    expect(postUrl('some.author-1', 'my-post-1')).toBe(
+      'https://steemit.com/@some.author-1/my-post-1',
+    );
+  });
+
+  it.each([
+    ['', 'p'],
+    ['author', ''],
+    ['author', '..'],
+    ['author', 'a/b'],
+    ['author', 'a?b'],
+    ['Author', 'p'],
+    ['author/x', 'p'],
+    ['author', 'a b'],
+  ])('refuses %j and %j', (author, permlink) => {
+    expect(postUrl(author, permlink)).toBeNull();
+  });
+});
+
+describe('steemitPostUrl', () => {
+  it.each([
+    'https://steemit.com/@author/my-post',
+    ' http://www.steemit.com/kr/@author/my-post#comments ',
+    'https://STEEMIT.com/hive-1/@author/my-post?x=1',
+  ])('reads %j', url => {
+    expect(steemitPostUrl(url)).toBe('https://steemit.com/@author/my-post');
+  });
+
+  it.each([
+    'https://example.com/@author/my-post',
+    'https://steemit.com.example.com/@author/my-post',
+    'https://steemit.com@example.com/@author/my-post',
+    'https://example.com/https://steemit.com/@author/my-post',
+    'javascript:alert(1)//steemit.com/@author/my-post',
+    'https://steemit.com/@author',
+    'https://steemit.com/@author/%2e%2e',
+    'steemit.com/@author/my-post',
+    '',
+    undefined,
+    null,
+    1,
+    ['https://steemit.com/@author/my-post'],
+  ])('refuses %j', url => {
+    expect(steemitPostUrl(url)).toBeNull();
+  });
+});
+
+describe('saveUrl', () => {
+  const url = 'https://steemit.com/@author/my-post';
+
+  it.each([[{}], [{ url: '' }], [{ url: ' ' }], [{ url: null }], [{ url: [] }]])(
+    'fills in %j',
+    frontMatter => {
+      expect(saveUrl(frontMatter, url, null)).toBe(url);
+      expect(frontMatter).toEqual({ url });
+    },
+  );
+
+  const previous = 'https://steemit.com/@author/old';
+
+  it.each([
+    previous,
+    'https://steemit.com/kr/@author/old',
+    ' http://www.steemit.com/@author/old#x ',
+  ])('replaces %j, which points to the previous post', current => {
+    const frontMatter = { url: current };
+    expect(saveUrl(frontMatter, url, previous)).toBe(url);
+    expect(frontMatter).toEqual({ url });
+  });
+
+  it.each([
+    ['another site', 'https://example.com/@author/old', previous],
+    ['another post', 'https://steemit.com/@author/other', previous],
+    ['a permlink that starts like the previous one', 'https://steemit.com/@author/old-2', previous],
+    ['a permlink that the previous one starts with', 'https://steemit.com/@author/ol', previous],
+    ['another account', 'https://steemit.com/@someone/old', previous],
+    ['a list', [previous], previous],
+    ['a number', 5, previous],
+    ['a post when no previous one is known', previous, null],
+    ['another form of the same address', 'https://steemit.com/kr/@author/my-post', url],
+  ])('keeps %s', (_case, current, previousUrl) => {
+    const frontMatter = { url: current };
+    expect(saveUrl(frontMatter, url, previousUrl)).toBe(current);
+    expect(frontMatter).toEqual({ url: current });
   });
 });

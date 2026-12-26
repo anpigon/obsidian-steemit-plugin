@@ -16,6 +16,13 @@
 }
 
 /* modal */
+.steem-plugin__status {
+  margin-bottom: var(--size-4-4);
+  user-select: text;
+}
+.steem-plugin__status p {
+  margin: 0;
+}
 .steem-plugin__warning {
   max-height: 200px;
   overflow-y: auto;

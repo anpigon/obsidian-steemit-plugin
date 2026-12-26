@@ -4,10 +4,11 @@ import { MarkdownView, request, RequestUrlParam, TFile } from 'obsidian';
 import { Authorities, describeCheck, publicKeyOf } from '../helpers/key-store';
 import { Publisher } from '../helpers/publisher';
 import { parsePrivateKey, SignedTransaction, transactionDigest } from '../helpers/steem-crypto';
-import { SteemitClient } from '../helpers/steemit-client';
+import { postRecord, SteemitClient, SteemitContent } from '../helpers/steemit-client';
 import SteemitPlugin from '../main';
 import { RewardType } from '../types';
 import { SubmitConfirmModal } from '../ui/submit_confirm_modal';
+import { addObsidianDom } from './helpers/dom';
 import { randomWif } from './helpers/wif';
 
 const mockNotice = vi.fn();
@@ -22,14 +23,17 @@ vi.mock('obsidian', () => ({
   Setting: class {},
   MarkdownView: class {},
   Notice: class {
-    constructor(message: string) {
-      mockNotice(message);
+    constructor(message: string | DocumentFragment) {
+      if (typeof message === 'string') mockNotice(message);
+      else mockNotice(message.textContent, message);
     }
   },
   stringifyYaml: (value: unknown) => `${JSON.stringify(value)}\n`,
   getLinkpath: (path: string) => path,
   request: vi.fn(),
 }));
+
+addObsidianDom();
 
 const post = {
   author: 'author',
@@ -48,7 +52,7 @@ const missingPost = {
   json_metadata: '',
 };
 
-async function importFrom(url: string, response: typeof post) {
+async function importFrom(url: string, response: typeof post, username = 'tester') {
   const getPost = vi.spyOn(SteemitClient.prototype, 'getPost').mockResolvedValue(response);
   const original = `---\nurl: ${url}\n---\nMy note`;
   const setValue = vi.fn();
@@ -60,6 +64,7 @@ async function importFrom(url: string, response: typeof post) {
   const plugin = new (SteemitPlugin as unknown as new () => SteemitPlugin)();
   Object.assign(plugin, {
     app: { metadataCache: { getFileCache: () => ({ frontmatter: { url } }) } },
+    settings: { username },
   });
   await plugin.scrapSteemit(view as unknown as MarkdownView, view.file);
   return { getPost, setValue };
@@ -80,6 +85,16 @@ describe('Import from URL', () => {
       expect(setValue).toHaveBeenCalledWith(expect.stringContaining('Imported body'));
     },
   );
+
+  it.each([
+    ['renews the record for a post of the user', 'author', true],
+    ['ignores spaces around the username', ' author ', true],
+    ['writes no record for a post of someone else', 'tester', false],
+  ])('%s', async (_case, username, expected) => {
+    const { setValue } = await importFrom('https://steemit.com/@author/my-post', post, username);
+    const content = setValue.mock.calls[0][0] as string;
+    expect(content.includes(postRecord(post))).toBe(expected);
+  });
 
   it('leaves the note unchanged when the post does not exist', async () => {
     const { setValue } = await importFrom('https://steemit.com/@author/nothing', missingPost);
@@ -105,6 +120,7 @@ describe('Publishing', () => {
       app: {
         secretStorage: { getSecret: () => key, setSecret: vi.fn() },
         loadLocalStorage: () => null,
+        metadataCache: { getFileCache: () => null },
       },
       settings: { username: 'tester', password: '', secretName: 'steemit-posting-key' },
     });
@@ -136,6 +152,251 @@ describe('Publishing', () => {
     // The public key of the key in the Keychain.
     expect(recovered).toEqual(secp256k1.getPublicKey(parsePrivateKey(key)));
   });
+
+  const note = { category: 'kr', permlink: 'p', title: 't', body: 'b', tags: 'a' };
+
+  const notices = () => mockNotice.mock.calls.map(([text]) => text as string);
+
+  async function finish(
+    frontMatter: Record<string, unknown> | Error,
+    existing?: SteemitContent,
+    published = note,
+  ) {
+    const plugin = new (SteemitPlugin as unknown as new () => SteemitPlugin)();
+    const processFrontMatter = async (_file: TFile, change: (value: object) => void) => {
+      if (frontMatter instanceof Error) throw frontMatter;
+      change(frontMatter);
+    };
+    Object.assign(plugin, { app: { fileManager: { processFrontMatter } } });
+    const client = new SteemitClient('tester');
+    const publishPost = vi
+      .spyOn(client, 'publishPost')
+      .mockResolvedValue({ id: 'stub', block_num: 1, trx_num: 1, expired: false });
+    const options = { rewardType: RewardType.DEFAULT };
+    mockNotice.mockClear();
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await plugin.publishAndUpdate(client, published, options, {} as TFile, existing);
+    expect(publishPost.mock.calls).toEqual([[published, options, existing]]);
+    return client;
+  }
+
+  it('records in the note what was published', async () => {
+    const frontMatter: Record<string, unknown> = {};
+    const client = await finish(frontMatter);
+    expect(frontMatter['steemit-record']).toBe(postRecord(client.createCommentOperation(note)));
+    expect(notices()).toEqual(['Post published successfully! Open post']);
+    const link = (mockNotice.mock.calls[0][1] as DocumentFragment).querySelector('a');
+    expect(link?.getAttribute('href')).toBe('https://steemit.com/@tester/p');
+    expect(frontMatter.url).toBe('https://steemit.com/@tester/p');
+  });
+
+  it('says that an existing post was updated', async () => {
+    await finish({}, { ...post, author: 'tester', permlink: 'p' });
+    expect(notices()).toEqual(['Post updated successfully! Open post']);
+  });
+
+  it.each([
+    ['https://example.com/@tester/other', 1],
+    ['https://steemit.com/kr/@tester/p', 1],
+    ['https://steemit.com/@tester/other', 2],
+  ])('keeps the url %s', async (url, count) => {
+    const frontMatter = { url };
+    await finish(frontMatter);
+    expect(frontMatter.url).toBe(url);
+    expect(notices()).toHaveLength(count);
+  });
+
+  const hash = '0123456789abcdef';
+
+  it.each([
+    ['https://steemit.com/@tester/old', `tester/old#${hash}`],
+    ['https://steemit.com/kr/@tester/old', `tester/old#${hash}`],
+    ['https://steemit.com/@former/p', `former/p#${hash}`],
+  ])('moves the url %s along with the post', async (url, record) => {
+    const frontMatter: Record<string, unknown> = { url, 'steemit-record': record };
+    const client = await finish(frontMatter);
+    expect(frontMatter.url).toBe('https://steemit.com/@tester/p');
+    expect(frontMatter['steemit-record']).toBe(postRecord(client.createCommentOperation(note)));
+    expect(notices()).toEqual(['Post published successfully! Open post']);
+  });
+
+  it.each([
+    ['of another post', 'https://steemit.com/@tester/other', `tester/old#${hash}`, 2],
+    ['with a longer permlink', 'https://steemit.com/@tester/old-2', `tester/old#${hash}`, 2],
+    ['with a shorter permlink', 'https://steemit.com/@tester/old', `tester/old-2#${hash}`, 2],
+    ['of another account', 'https://steemit.com/@tester/old', `former/old#${hash}`, 2],
+    ['without a record', 'https://steemit.com/@tester/old', undefined, 2],
+    ['with a cut record', 'https://steemit.com/@tester/old', 'tester/old', 2],
+    ['with a wrong hash', 'https://steemit.com/@tester/old', 'tester/old#x', 2],
+    ['with a record that is a list', 'https://steemit.com/@tester/old', [`tester/old#${hash}`], 2],
+    ['of another site', 'https://example.com/@tester/old', `tester/old#${hash}`, 1],
+    ['that is a list', ['https://steemit.com/@tester/old'], `tester/old#${hash}`, 1],
+    ['that is a number', 5, `tester/old#${hash}`, 1],
+    ['of this post', 'https://steemit.com/kr/@tester/p', `tester/p#${hash}`, 1],
+  ])('keeps a url %s', async (_case, url, record, count) => {
+    const frontMatter = { url, 'steemit-record': record };
+    await finish(frontMatter);
+    expect(frontMatter.url).toEqual(url);
+    expect(notices()).toHaveLength(count);
+    if (count === 2) expect(notices()[1]).toContain('url property was kept');
+  });
+
+  it('leaves the url alone when the new address is not valid', async () => {
+    const url = 'https://steemit.com/@tester/old';
+    const frontMatter = { url, 'steemit-record': `tester/old#${hash}` };
+    await finish(frontMatter, undefined, { ...note, permlink: 'Not valid' });
+    expect(frontMatter.url).toBe(url);
+    expect(notices()).toHaveLength(1);
+  });
+
+  it('tells apart a post that was published from a note that was not updated', async () => {
+    await finish(new Error('locked'));
+    expect(notices()).toEqual([
+      'Post published successfully! Open post',
+      expect.stringContaining('properties could not be updated'),
+    ]);
+  });
+
+  describe('one at a time per note', () => {
+    const busy = 'This note is still being published. Try again when that is done.';
+    const options = { rewardType: RewardType.DEFAULT };
+    const sent = { id: 'stub', block_num: 1, trx_num: 1, expired: false };
+
+    function setup() {
+      const plugin = new (SteemitPlugin as unknown as new () => SteemitPlugin)();
+      const saved = new Map<TFile, Record<string, unknown>>();
+      const processFrontMatter = vi.fn(async (file: TFile, change: (value: object) => void) => {
+        const frontMatter = saved.get(file) ?? {};
+        change(frontMatter);
+        saved.set(file, frontMatter);
+      });
+      Object.assign(plugin, { app: { fileManager: { processFrontMatter } } });
+      const client = new SteemitClient('tester');
+      const publishPost = vi.spyOn(client, 'publishPost').mockResolvedValue(sent);
+      const publish = (file: TFile, permlink: string) =>
+        plugin.publishAndUpdate(client, { ...note, permlink }, options, file);
+      mockNotice.mockClear();
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      return { plugin, saved, processFrontMatter, publishPost, publish };
+    }
+
+    it('refuses the same note while the request is pending, but not another one', async () => {
+      const { plugin, saved, publishPost, publish } = setup();
+      const [file, other] = [{} as TFile, {} as TFile];
+      let answer = (_value: typeof sent) => {};
+      publishPost.mockReturnValueOnce(new Promise(resolve => (answer = resolve)));
+      const getKey = vi.spyOn(plugin.keys, 'getKey');
+
+      const first = publish(file, 'first');
+      await publish(file, 'second');
+      await plugin.publishSteemit(file);
+      expect(notices()).toEqual([busy, busy]);
+      expect(getKey).not.toHaveBeenCalled();
+
+      await publish(other, 'other');
+      expect(saved.get(other)?.permlink).toBe('other');
+
+      answer(sent);
+      await first;
+      expect(publishPost.mock.calls.map(([{ permlink }]) => permlink)).toEqual(['first', 'other']);
+      expect(saved.get(file)).toMatchObject({
+        permlink: 'first',
+        url: 'https://steemit.com/@tester/first',
+        'steemit-record': expect.stringMatching(/^tester\/first#/) as string,
+      });
+    });
+
+    it('refuses the same note until its properties are saved', async () => {
+      const { processFrontMatter, publishPost, publish } = setup();
+      const file = {} as TFile;
+      let finishSaving = () => {};
+      processFrontMatter.mockReturnValueOnce(new Promise(resolve => (finishSaving = resolve)));
+      const first = publish(file, 'first');
+      await vi.waitFor(() => expect(processFrontMatter).toHaveBeenCalled());
+      await publish(file, 'second');
+      expect(notices()).toContain(busy);
+      expect(publishPost).toHaveBeenCalledTimes(1);
+      finishSaving();
+      await first;
+    });
+
+    it.each(['success', 'a failed request', 'a failed save'])(
+      'can publish the note again after %s',
+      async outcome => {
+        const { saved, processFrontMatter, publishPost, publish } = setup();
+        const file = {} as TFile;
+        if (outcome === 'a failed request') publishPost.mockRejectedValueOnce(new Error('offline'));
+        if (outcome === 'a failed save')
+          processFrontMatter.mockRejectedValueOnce(new Error('locked'));
+        const first = publish(file, 'first');
+        await publish(file, 'refused');
+        await first;
+        await publish(file, 'second');
+        expect(publishPost.mock.calls.map(([{ permlink }]) => permlink)).toEqual([
+          'first',
+          'second',
+        ]);
+        expect(saved.get(file)?.permlink).toBe('second');
+      },
+    );
+  });
+});
+
+describe('Open published post', () => {
+  type Command = { id: string; checkCallback: (checking: boolean) => boolean };
+
+  async function command(frontmatter: object | undefined, username = 'tester') {
+    const commands: Command[] = [];
+    const plugin = new (SteemitPlugin as unknown as new () => SteemitPlugin)();
+    Object.assign(plugin, {
+      app: {
+        workspace: {
+          getActiveViewOfType: () => ({ file: {} }),
+          onLayoutReady: () => undefined,
+        },
+        metadataCache: { getFileCache: () => ({ frontmatter }) },
+      },
+      loadData: async () => ({ username }),
+      addCommand: (added: Command) => commands.push(added),
+      addSettingTab: () => undefined,
+    });
+    await plugin.onload();
+    return commands.find(({ id }) => id === 'open-published-post')?.checkCallback;
+  }
+
+  it.each([
+    ['the url', { url: 'https://steemit.com/kr/@other/q', permlink: 'p' }, '@other/q'],
+    ['the permlink', { permlink: 'p' }, '@tester/p'],
+    [
+      'the permlink, for a username with spaces around it',
+      { permlink: 'p' },
+      '@tester/p',
+      ' tester ',
+    ],
+    ['a permlink that is a number', { permlink: 2026 }, '@tester/2026'],
+    [
+      'the permlink, not a url of another site',
+      { url: 'https://x.y/@a/b', permlink: 'p' },
+      '@tester/p',
+    ],
+  ])('opens %s', async (_case, frontmatter, expected, username?: string) => {
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null);
+    open.mockClear();
+    const check = await command(frontmatter, username);
+    expect(check?.(true)).toBe(true);
+    expect(open).not.toHaveBeenCalled();
+    check?.(false);
+    expect(open.mock.calls).toEqual([[`https://steemit.com/${expected}`, '_blank']]);
+  });
+
+  it.each([
+    ['without properties', undefined, 'tester'],
+    ['with only a url of another site', { url: 'https://example.com/@a/b' }, 'tester'],
+    ['with a permlink but no username', { permlink: 'p' }, ''],
+    ['with a permlink that is not valid', { permlink: '../x' }, 'tester'],
+  ])('is not available %s', async (_case, frontmatter, username) => {
+    expect((await command(frontmatter, username))?.(true)).toBe(false);
+  });
 });
 
 describe('Checking the key before the publish window opens', () => {
@@ -162,6 +423,7 @@ describe('Checking the key before the publish window opens', () => {
       app: {
         secretStorage: { getSecret: () => state.key, setSecret: vi.fn() },
         loadLocalStorage: () => null,
+        metadataCache: { getFileCache: () => null },
       },
       settings: { username, password: '', secretName: 'steemit-posting-key' },
     });
@@ -183,6 +445,7 @@ describe('Checking the key before the publish window opens', () => {
     await publish();
     await publish();
     expect(open).toHaveBeenCalledTimes(2);
+    expect((open.mock.contexts[0] as SubmitConfirmModal).client.username).toBe('tester');
     expect(lookup.mock.calls).toEqual([['tester']]);
     expect(mockNotice).not.toHaveBeenCalled();
   });
