@@ -1,5 +1,6 @@
 import { FrontMatterCache, MarkdownView, Notice, Plugin, stringifyYaml, TFile } from 'obsidian';
 
+import { Account, lacksAccounts, listedAccounts, withAccounts } from './helpers/accounts';
 import { describeCheck, KeyStore } from './helpers/key-store';
 import { Publisher } from './helpers/publisher';
 import { postRecord, recordUrl, SteemitClient, SteemitContent } from './helpers/steemit-client';
@@ -13,28 +14,33 @@ import {
 import { DEFAULT_SETTINGS, SteemitSettingTab } from './settings';
 import { SteemitPluginSettings, SteemitPost, SteemitPostOptions } from './types';
 import { SubmitConfirmModal } from './ui/submit_confirm_modal';
+
+/** Local storage: the accounts of this vault, in case an older version saves data.json without them. */
+const KNOWN_ACCOUNTS = 'steemit-accounts';
+
+type Settings = SteemitPluginSettings & { accounts: Account[] };
+
 export default class SteemitPlugin extends Plugin {
   settings?: SteemitPluginSettings;
   readonly appName = `${this.manifest.id}/${this.manifest.version}`;
   client?: SteemitClient;
   private checkingKey = false;
   private readonly publishing = new Set<TFile>();
+  private queue: Promise<unknown> = Promise.resolve();
+  /** Changes that are already in memory but not yet in data.json. */
+  private readonly unsaved = new Set<Partial<SteemitPluginSettings>>();
 
   readonly keys = new KeyStore({
     settings: () => this.settings ?? DEFAULT_SETTINGS,
-    update: async (patch, expectedPassword) => {
-      const stored = (await this.loadData()) as Partial<SteemitPluginSettings> | null;
-      if (expectedPassword !== undefined && stored?.password !== expectedPassword) return false;
-      await this.saveData({ ...(stored ?? this.settings), ...patch });
-      Object.assign(this.settings ?? {}, patch);
-      return true;
-    },
+    update: (change, needsFile) => this.updateSettings(change, needsFile),
     secrets: {
       getSecret: id => this.app.secretStorage.getSecret(id),
       setSecret: (id, secret) => this.app.secretStorage.setSecret(id, secret),
     },
-    loadMarker: () => this.app.loadLocalStorage('steemit-key-marker') as unknown,
-    saveMarker: marker => this.app.saveLocalStorage('steemit-key-marker', marker),
+    local: {
+      load: id => this.app.loadLocalStorage(id) as unknown,
+      save: (id, value) => this.app.saveLocalStorage(id, value),
+    },
     startedAt: performance.timeOrigin,
     lookupAccount: username => this.lookupAccount(username),
     // Stays until clicked: these ask the user to act.
@@ -110,21 +116,95 @@ export default class SteemitPlugin extends Plugin {
 
   private async syncKey() {
     try {
+      const stored = await this.loadStored();
+      if (stored && lacksAccounts(stored, this.knownAccounts())) {
+        await this.updateSettings(() => ({}));
+      }
       await this.keys.sync();
     } catch (error) {
       console.warn('Steemit: could not check the stored key.', error);
     }
   }
 
-  async loadSettings() {
-    this.settings = {
-      ...DEFAULT_SETTINGS,
-      ...((await this.loadData()) as Partial<SteemitPluginSettings> | null),
-    };
+  /** What data.json holds, or null when there is no such file. */
+  private async loadStored(): Promise<SteemitPluginSettings | null> {
+    const stored = (await this.loadData()) as Partial<SteemitPluginSettings> | null;
+    return stored && { ...DEFAULT_SETTINGS, ...stored };
   }
 
-  async saveSettings() {
-    await this.saveData(this.settings);
+  private knownAccounts() {
+    const known = this.app.loadLocalStorage(KNOWN_ACCOUNTS) as Account[] | null | undefined;
+    return Array.isArray(known) ? known : [];
+  }
+
+  /** One at a time, so that no read or write of data.json can undo another. */
+  private enqueue<T>(task: () => Promise<T>): Promise<T> {
+    const result = this.queue.then(task);
+    this.queue = result.catch(() => undefined);
+    return result;
+  }
+
+  /** Puts what data.json holds in memory, but keeps what the user has changed since then. */
+  private useSettings(settings: Settings) {
+    this.settings = Object.assign({ ...settings }, ...this.unsaved) as Settings;
+  }
+
+  loadSettings() {
+    return this.enqueue(() => this.readSettings());
+  }
+
+  private async readSettings() {
+    const file = await this.loadStored();
+    // The file can be missing for a moment, for example while a sync tool replaces it.
+    if (!file && this.settings) return;
+    const stored = file ?? DEFAULT_SETTINGS;
+    const known = this.knownAccounts();
+    this.useSettings(withAccounts(stored, known));
+    // Without a username that only an older version has written: it saves every letter typed.
+    this.app.saveLocalStorage(KNOWN_ACCOUNTS, listedAccounts(stored, known));
+    this.keys.carryOver();
+    this.keys.updateOldMarker();
+  }
+
+  /**
+   * Changes only what `change` returns for the data.json of this moment, because another device may
+   * have written it. Without a file it starts from the settings in memory, or does nothing when
+   * `needsFile` is set.
+   */
+  updateSettings(
+    change: (current: Settings) => Partial<SteemitPluginSettings> | null,
+    needsFile = false,
+  ) {
+    return this.enqueue(async () => {
+      const stored = await this.loadStored();
+      if (!stored && needsFile) return false;
+      const current = withAccounts(
+        stored ?? this.settings ?? DEFAULT_SETTINGS,
+        this.knownAccounts(),
+      );
+      const patch = change(current);
+      if (!patch) return false;
+      const next = { ...current, ...patch };
+      await this.saveData(next);
+      this.app.saveLocalStorage(KNOWN_ACCOUNTS, next.accounts);
+      this.unsaved.delete(patch);
+      this.useSettings(next);
+      this.keys.updateOldMarker();
+      return true;
+    });
+  }
+
+  async saveSettings(patch: Partial<SteemitPluginSettings>) {
+    this.unsaved.add(patch);
+    try {
+      await this.updateSettings(() => patch);
+    } finally {
+      this.unsaved.delete(patch);
+    }
+  }
+
+  async changeAccounts(change: (current: Settings) => Partial<SteemitPluginSettings>) {
+    await this.updateSettings(change);
   }
 
   private getPublishedUrl(file: TFile) {
@@ -197,7 +277,7 @@ export default class SteemitPlugin extends Plugin {
     }
     this.checkingKey = true;
     try {
-      const key = this.keys.getKey();
+      const key = await this.keys.findKey(username);
       const result = await this.keys.checkKey(username, key, true);
       if (result === 'posting') return key;
       const offline = result === 'offline';
@@ -228,7 +308,10 @@ export default class SteemitPlugin extends Plugin {
         throw new Error('Content is empty.');
       }
 
-      if (this.settings?.username.trim() !== username || this.keys.getKey() !== postingKey) {
+      if (
+        this.settings?.username.trim() !== username ||
+        this.keys.getKey(username) !== postingKey
+      ) {
         throw new Error('The account settings changed. Run the command again.');
       }
 
