@@ -1,7 +1,8 @@
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
-import type { Vault } from 'obsidian';
+import type { TFile, Vault } from 'obsidian';
 
+import { cleanImage } from './clean-image';
 import { isImageUrl, uploadImage } from './image-host';
 import { ListedImage } from './images';
 import type { SteemitClient } from './steemit-client';
@@ -9,7 +10,17 @@ import type { SteemitClient } from './steemit-client';
 /** Local storage: the addresses of uploaded images, by the hash of their content. */
 const IMAGE_URLS = 'steemit-image-urls';
 
-export const hashOf = (bytes: Uint8Array) => bytesToHex(sha256(bytes));
+/** Reads what is uploaded for a file: a copy without metadata. Fails with a reason for the user. */
+export async function readImage(vault: Vault, file: TFile) {
+  let content: ArrayBuffer;
+  try {
+    content = await vault.readBinary(file);
+  } catch (cause) {
+    throw new Error('could not be read', { cause });
+  }
+  const image = cleanImage(new Uint8Array(content));
+  return { ...image, hash: bytesToHex(sha256(image.bytes)) };
+}
 
 /** Remembers what was uploaded from this device, so that no content is uploaded twice. */
 export class ImageUrls {
@@ -48,16 +59,17 @@ async function readListed(vault: Vault, { path, hash }: ListedImage) {
   if (!file) {
     throw new Error(`"${path}" was removed or moved after the publish window was opened.`);
   }
-  let bytes: Uint8Array;
+  let image: Awaited<ReturnType<typeof readImage>>;
   try {
-    bytes = new Uint8Array(await vault.readBinary(file));
+    image = await readImage(vault, file);
   } catch (cause) {
-    throw new Error(`"${path}" could not be read.`, { cause });
+    const reason = (cause as Error).message;
+    throw new Error(`"${path}" can no longer be uploaded: ${reason}.`, { cause });
   }
-  if (hashOf(bytes) !== hash) {
+  if (image.hash !== hash) {
     throw new Error(`"${path}" was changed after the publish window was opened.`);
   }
-  return bytes;
+  return image.bytes;
 }
 
 /** Uploads the images that have no address yet, one after another, and gives them their address. */
@@ -79,12 +91,12 @@ export async function uploadImages(
   for (const image of images) {
     image.url ??= urls.get(image.hash);
     if (image.url) continue;
-    const { path, extension, hash } = image;
+    const { path, type, hash } = image;
     onProgress(path, ++number, total);
     const bytes = await readListed(vault, image);
     const signature = client.signImage(bytes);
     try {
-      image.url = await uploadImage(client.username, signature, bytes, extension);
+      image.url = await uploadImage(client.username, signature, bytes, type);
     } catch (cause) {
       throw new Error(`"${path}" could not be uploaded. ${(cause as Error).message}`, { cause });
     }

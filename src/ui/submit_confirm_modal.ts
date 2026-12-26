@@ -583,7 +583,7 @@ export class SubmitConfirmModal extends Modal {
       list.createEl('li', { text: isNew && url ? `${path} (uploaded before)` : path });
     }
     el.createEl('p', {
-      text: 'Uploaded images are public, and it may not be possible to remove them. A photo can hold hidden data, such as the place where it was taken.',
+      text: 'The location and other hidden metadata are left out of the uploaded copies. The pictures themselves are public, and it may not be possible to remove them.',
     });
   }
 

@@ -4,12 +4,11 @@ import { accountOf } from './note-account';
 import { makeDefaultPermlink, stripFrontmatter, stripObsidianComments } from './utils';
 import { stripValueComments } from './dataview';
 import { type RenderedQuery, findCommentLeaks, readCommentData } from './comment-leaks';
-import { hashOf } from './image-upload';
+import { readImage } from './image-upload';
 import {
   BodyPart,
   extensionOf,
   findEmbeds,
-  IMAGE_TYPES,
   isImage,
   ListedImage,
   namesFile,
@@ -143,19 +142,15 @@ export class Publisher {
         skipped.set(path, 'not found');
         continue;
       }
-      if (!Object.hasOwn(IMAGE_TYPES, extension)) {
-        skipped.set(target.path, 'this type is not supported');
-        continue;
-      }
 
       let image = listed.get(target.path);
       if (!image) {
         try {
-          const hash = hashOf(new Uint8Array(await vault.readBinary(target)));
-          image = { path: target.path, extension, hash, url: this.plugin.imageUrls.get(hash) };
+          const { type, hash } = await readImage(vault, target);
+          image = { path: target.path, type, hash, url: this.plugin.imageUrls.get(hash) };
         } catch (error) {
-          console.error(error);
-          skipped.set(target.path, 'could not be read');
+          console.warn(error);
+          skipped.set(target.path, (error as Error).message);
           continue;
         }
         listed.set(image.path, image);

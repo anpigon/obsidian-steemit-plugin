@@ -8,6 +8,7 @@ import { CommentOperation, parsePrivateKey, SignedTransaction } from '../helpers
 import SteemitPlugin from '../main';
 import { SubmitConfirmModal } from '../ui/submit_confirm_modal';
 import { addObsidianDom } from './helpers/dom';
+import { GPS, located, pngOf, types } from './helpers/images';
 import { randomWif } from './helpers/wif';
 
 const mockNotice = vi.hoisted(() => vi.fn());
@@ -28,10 +29,14 @@ const settle = async () => {
   for (let i = 0; i < 40; i++) await new Promise(resolve => setTimeout(resolve));
 };
 const names = ['tester', 'second'];
-const bytesOf = (text: string) => utf8ToBytes(text);
+/** A PNG file for each text, and an SVG file as it is. */
+const bytesOf = (content: string | Uint8Array) => {
+  if (typeof content !== 'string') return content.slice();
+  return content.startsWith('<') ? utf8ToBytes(content) : pngOf(content);
+};
 
 /** The plugin with a vault. `request` and `requestUrl` answer, so nothing leaves the test. */
-async function setup(body: string, files: Record<string, string> = {}) {
+async function setup(body: string, files: Record<string, string | Uint8Array> = {}) {
   const keys = Object.fromEntries(names.map(name => [name, randomWif()]));
   const secrets = new Map(names.map(name => [`key-${name}`, keys[name]]));
   const markers = Object.fromEntries(
@@ -45,7 +50,9 @@ async function setup(body: string, files: Record<string, string> = {}) {
   const vault = new Map(
     Object.entries(files).map(([path, content]) => [
       path,
-      { path, extension: path.split('.').pop(), content } as unknown as TFile & { content: string },
+      { path, extension: path.split('.').pop(), content } as unknown as TFile & {
+        content: string | Uint8Array;
+      },
     ]),
   );
   let data: object = { username: 'tester', password: '', accounts: names.map(name => ({ name })) };
@@ -62,7 +69,7 @@ async function setup(body: string, files: Record<string, string> = {}) {
         read: async () => body,
         getMarkdownFiles: () => [],
         getFileByPath: (path: string) => vault.get(path) ?? null,
-        readBinary: async (file: { content: string }) => {
+        readBinary: async (file: { content: string | Uint8Array }) => {
           if (file.content === 'locked') throw new Error('EBUSY');
           return bytesOf(file.content).buffer;
         },
@@ -123,6 +130,8 @@ async function setup(body: string, files: Record<string, string> = {}) {
 
   /** What the image host received, and by which key it was signed. */
   const uploads: { content: string; username: string; key: Uint8Array }[] = [];
+  /** The bodies of the requests, as they are. */
+  const requests: Buffer[] = [];
   const host = {
     answer: async (content: string): Promise<{ status: number; text: string }> => ({
       status: 200,
@@ -132,11 +141,16 @@ async function setup(body: string, files: Record<string, string> = {}) {
   vi.mocked(requestUrl)
     .mockReset()
     .mockImplementation((async ({ url, body: form }: RequestUrlParam) => {
-      const content = /\r\n\r\n(.*)\r\n--/s.exec(new TextDecoder().decode(form as ArrayBuffer))![1];
+      const sent = Buffer.from(form as ArrayBuffer);
+      requests.push(sent);
+      const image = sent.subarray(sent.indexOf('\r\n\r\n') + 4, sent.lastIndexOf('\r\n--'));
+      const content = /IDAT(\w+).{8}IEND/s.exec(image.toString('latin1'))?.[1] ?? 'other';
       const [, , , username, signature] = url.split('/');
       const compact = hexToBytes(signature);
       compact[0] -= 31;
-      const digest = sha256(concatBytes(utf8ToBytes('ImageSigningChallenge'), bytesOf(content)));
+      const digest = sha256(
+        concatBytes(utf8ToBytes('ImageSigningChallenge'), new Uint8Array(image)),
+      );
       const key = secp256k1.recoverPublicKey(compact, digest, { prehash: false });
       uploads.push({ content, username, key });
       return host.answer(content);
@@ -171,6 +185,7 @@ async function setup(body: string, files: Record<string, string> = {}) {
     host,
     posts,
     uploads,
+    requests,
     contents: () => uploads.map(({ content }) => content),
     open,
     press,
@@ -216,7 +231,7 @@ describe('the publish window', () => {
       {
         'a.png': 'A',
         'b.JPG': 'B',
-        'c.svg': 'C',
+        'c.svg': '<svg/>',
         'd.png': 'D',
         'e.png': 'E',
         'f.pdf': 'F',
@@ -231,8 +246,8 @@ describe('the publish window', () => {
       'gone.png (not found)',
       'locked.gif (could not be read)',
     ]);
-    expect(t.text()).toContain('Uploaded images are public');
-    expect(t.text()).toContain('the place where it was taken');
+    expect(t.text()).toContain('The pictures themselves are public');
+    expect(t.text()).toContain('location and other hidden metadata');
     expect(t.toggle().checked).toBe(true);
     expect(requestUrl).not.toHaveBeenCalled();
 
@@ -251,7 +266,7 @@ describe('the publish window', () => {
   });
 
   it('has no switch when no image can be uploaded', async () => {
-    const t = await setup('![[c.svg]]', { 'c.svg': 'C' });
+    const t = await setup('![[c.svg]]', { 'c.svg': '<svg/>' });
     await t.open();
     expect(t.toggle()).toBeNull();
     expect(t.items()).toEqual(['c.svg (this type is not supported)']);
@@ -269,6 +284,70 @@ describe('the publish window', () => {
     await t.press();
     expect(requestUrl).not.toHaveBeenCalled();
     expect(bodyOf(t.posts[0])).toBe('![[a.png|cat]] name');
+  });
+});
+
+describe('hidden data', () => {
+  it.each(types)('of a %s file is not in the request', async type => {
+    // The name does not say what the file is.
+    const t = await setup('![[photo.PNG]]', { 'photo.PNG': located[type].file });
+    await t.publish();
+    expect(t.posts).toHaveLength(1);
+    const [sent] = t.requests;
+    const mime = type === 'jpg' ? 'jpeg' : type;
+    expect(sent.toString('latin1')).toContain(
+      `filename="image.${type}"\r\nContent-Type: image/${mime}\r\n\r\n`,
+    );
+    expect(sent.includes(Buffer.from(located[type].clean))).toBe(true);
+    const hidden = [
+      GPS,
+      'LEAK',
+      '12.3456',
+      '65.4321',
+      'ns.adobe.com',
+      'XMP',
+      'MPF',
+      '8BIM',
+      'ftyp',
+    ];
+    for (const text of hidden) expect(sent.includes(text), String(text)).toBe(false);
+    // The key that `setup` checks belongs to these bytes, and the file is still what it was.
+    expect(t.uploads[0].key).toEqual(secp256k1.getPublicKey(parsePrivateKey(t.keys.tester)));
+    expect(t.vault.get('photo.PNG')?.content).toEqual(located[type].file);
+  });
+
+  it('is not uploaded with a file that is damaged', async () => {
+    const file = located.jpg.file.slice(0, 300);
+    const t = await setup('![[bad.jpg]] ![[a.png]]', { 'bad.jpg': file, 'a.png': 'A' });
+    await t.open();
+    expect(t.items()).toEqual([
+      'a.png',
+      'bad.jpg (damaged or incomplete, so hidden data cannot be removed)',
+    ]);
+    await t.press();
+    expect(t.contents()).toEqual(['A']);
+    expect(bodyOf(t.posts[0])).toBe('![[bad.jpg]] ![](https://host/A)');
+  });
+
+  it('does not make the same picture another one', async () => {
+    const t = await setup('![[a.jpg]]', { 'a.jpg': located.jpg.file });
+    await t.publish();
+    t.vault.get('a.jpg')!.content = located.jpg.clean;
+    await t.open();
+    expect(t.text()).toContain('not uploaded again');
+    await t.press();
+    expect(t.requests).toHaveLength(1);
+    expect(t.posts).toHaveLength(2);
+  });
+
+  it('stops the post when the file is damaged after it was listed', async () => {
+    const t = await setup('![[a.png]]', { 'a.png': 'A' });
+    await t.open();
+    t.vault.get('a.png')!.content = bytesOf('A').slice(0, 40);
+    await t.press();
+    expect(t.requests).toEqual([]);
+    expect(t.posts).toEqual([]);
+    expect(notices().at(-1)).toContain('"a.png" can no longer be uploaded: damaged');
   });
 });
 

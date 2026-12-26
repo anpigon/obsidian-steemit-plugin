@@ -1,10 +1,11 @@
+import type { ImageType } from './clean-image';
 import { CODE, maskCode } from './comments';
 
 /** An image of the vault that a note shows, as it was when the publish window opened. */
 export interface ListedImage {
   path: string;
-  extension: string;
-  /** SHA-256 of the content in hex. */
+  type: ImageType;
+  /** SHA-256 of what is uploaded, in hex. It is a copy without metadata. */
   hash: string;
   /** Address of this content, once it has been uploaded. */
   url?: string;
@@ -33,17 +34,9 @@ export interface ImageEmbed {
   alt: string;
 }
 
-export const IMAGE_TYPES: Record<string, string> = {
-  png: 'image/png',
-  jpg: 'image/jpeg',
-  jpeg: 'image/jpeg',
-  gif: 'image/gif',
-  webp: 'image/webp',
-};
-const OTHER_IMAGES = /^(?:svg|bmp|avif|apng|tiff?|heic|heif|ico|jfif)$/;
-
+/** Whether a file is meant to be an image. What it really is, is read from its content. */
 export const isImage = (extension: string) =>
-  Object.hasOwn(IMAGE_TYPES, extension) || OTHER_IMAGES.test(extension);
+  /^(?:png|jpe?g|gif|webp|svg|bmp|avif|apng|tiff?|heic|heif|ico|jfif)$/.test(extension);
 
 export const extensionOf = (path: string) => /\.([^./]+)$/.exec(path)?.[1].toLowerCase() ?? '';
 

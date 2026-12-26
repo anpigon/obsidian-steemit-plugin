@@ -1,7 +1,14 @@
 import { bytesToHex, concatBytes, randomBytes, utf8ToBytes } from '@noble/hashes/utils.js';
 import { requestUrl } from 'obsidian';
 
-import { IMAGE_TYPES } from './images';
+import type { ImageType } from './clean-image';
+
+const CONTENT_TYPES: Record<ImageType, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+};
 
 const IMAGE_HOST = 'https://steemitimages.com';
 const UPLOAD_TIMEOUT = 2 * 60 * 1000;
@@ -22,11 +29,11 @@ function sendImage(username: string, signature: string, contentType: string, bod
 }
 
 /** A form with one file. The name is public, because the host puts it in the address. */
-export function multipartBody(bytes: Uint8Array, extension: string, boundary: string) {
+export function multipartBody(bytes: Uint8Array, type: ImageType, boundary: string) {
   const head = [
     `--${boundary}`,
-    `Content-Disposition: form-data; name="file"; filename="image.${extension}"`,
-    `Content-Type: ${IMAGE_TYPES[extension]}`,
+    `Content-Disposition: form-data; name="file"; filename="image.${type}"`,
+    `Content-Type: ${CONTENT_TYPES[type]}`,
     '',
     '',
   ].join('\r\n');
@@ -65,10 +72,10 @@ export async function uploadImage(
   username: string,
   signature: string,
   bytes: Uint8Array,
-  extension: string,
+  type: ImageType,
 ): Promise<string> {
   const boundary = `----obsidian-steemit-${bytesToHex(randomBytes(16))}`;
-  const { buffer } = multipartBody(bytes, extension, boundary);
+  const { buffer } = multipartBody(bytes, type, boundary);
   const contentType = `multipart/form-data; boundary=${boundary}`;
 
   let timer: number | undefined;

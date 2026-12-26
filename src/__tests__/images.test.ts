@@ -109,7 +109,7 @@ describe('finding embeds', () => {
   });
 
   it('puts the addresses in the text', () => {
-    const image = { path: 'a.png', extension: 'png', hash: 'h', url: 'https://x/i.png' };
+    const image = { path: 'a.png', type: 'png' as const, hash: 'h', url: 'https://x/i.png' };
     const parts = ['a ', { alt: 'A cat', image }, ' b ', { alt: '', image }];
     expect(bodyWithImages(parts)).toBe('a ![A cat](https://x/i.png) b ![](https://x/i.png)');
   });
