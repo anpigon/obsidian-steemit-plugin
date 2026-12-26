@@ -222,7 +222,7 @@ export class SubmitConfirmModal extends Modal {
     if (!this.accountDropdown) {
       setting.controlEl.empty();
       if (!names.some(name => name !== this.account)) {
-        setting.controlEl.createEl('span', { text: this.account });
+        setting.controlEl.createSpan({ text: this.account });
         return;
       }
       setting.addDropdown(cb => {

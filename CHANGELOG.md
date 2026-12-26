@@ -2,6 +2,32 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [0.7.0](https://github.com/anpigon/obsidian-steemit-plugin/compare/0.6.0...0.7.0) (2026-12-26)
+
+
+### Features
+
+* you can keep several accounts in the settings, each with its own posting key, and choose a default account ([#42](https://github.com/anpigon/obsidian-steemit-plugin/pull/42)). Your current account and its key are carried over.
+* the publish window shows the account that will publish, and you can choose another one there ([#43](https://github.com/anpigon/obsidian-steemit-plugin/pull/43)). It starts with the account that the note was published from, and warns you before you publish the note from another account. If the account of the note is not in the settings, or has no usable key on this device, you cannot publish until you choose another one.
+
+### Changes
+
+* links to other notes and **Open published post** use the account of the note instead of always the default account ([#43](https://github.com/anpigon/obsidian-steemit-plugin/pull/43))
+* **Import from URL** treats a post of any account in your settings as your own. Importing a post of someone else removes the `steemit-record` property from the note, because it no longer describes the note.
+* nothing is sent if the account, its key or the published state of the note changes while the publish window is open
+* the publish window opens without waiting for your communities, and adds them when they arrive
+
+### Bug Fixes
+
+* you can choose the community of a new post in the publish window, also when the note or the settings already have a category ([#44](https://github.com/anpigon/obsidian-steemit-plugin/pull/44)). The community of a published post still cannot be changed.
+
+### Known limits
+
+* category, tags and rewards in the settings are the same for all accounts
+* keys in the Keychain are not synced, so enter the key of each account on each device you publish from. A key that a version before 0.5.0 stored in `data.json` stays there, and is synced with that file, until it has been moved to the Keychain.
+* removing an account does not delete its key. The plugin shows the name of the secret, so that you can remove it under Keychain in Obsidian's settings.
+* a device with version 0.6.0 or earlier knows only the default account
+
 ## [0.6.0](https://github.com/anpigon/obsidian-steemit-plugin/compare/0.5.3...0.6.0) (2026-12-26)
 
 
