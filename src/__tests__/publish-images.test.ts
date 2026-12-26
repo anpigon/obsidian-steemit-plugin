@@ -1,7 +1,7 @@
 import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { concatBytes, hexToBytes, utf8ToBytes } from '@noble/hashes/utils.js';
-import { request, requestUrl, RequestUrlParam, TFile } from 'obsidian';
+import { MarkdownView, request, requestUrl, RequestUrlParam, TFile } from 'obsidian';
 import { ImageUrls } from '../helpers/image-upload';
 import { publicKeyOf } from '../helpers/key-store';
 import { CommentOperation, parsePrivateKey, SignedTransaction } from '../helpers/steem-crypto';
@@ -19,7 +19,12 @@ vi.mock('obsidian', async () => ({
     manifest = { id: 'obsidian-steemit', version: 'test' };
   },
   PluginSettingTab: class {},
-  MarkdownView: class {},
+  MarkdownView: class {
+    constructor(
+      readonly file: object,
+      readonly getViewData: () => string,
+    ) {}
+  },
   getLinkpath: (path: string) => path,
 }));
 
@@ -55,6 +60,8 @@ async function setup(body: string, files: Record<string, string | Uint8Array> = 
       },
     ]),
   );
+  /** The open editors. */
+  const views: MarkdownView[] = [];
   let data: object = { username: 'tester', password: '', accounts: names.map(name => ({ name })) };
   const plugin = new (SteemitPlugin as unknown as new () => SteemitPlugin)();
   Object.assign(plugin, {
@@ -65,8 +72,12 @@ async function setup(body: string, files: Record<string, string | Uint8Array> = 
       },
       loadLocalStorage: (id: string) => local.get(id) ?? null,
       saveLocalStorage: (id: string, value: unknown) => local.set(id, value),
+      workspace: { getLeavesOfType: () => views.map(view => ({ view })) },
       vault: {
-        read: async () => body,
+        read: async () => {
+          if (body === 'deleted') throw new Error('ENOENT');
+          return body;
+        },
         getMarkdownFiles: () => [],
         getFileByPath: (path: string) => vault.get(path) ?? null,
         readBinary: async (file: { content: string | Uint8Array }) => {
@@ -179,6 +190,11 @@ async function setup(body: string, files: Record<string, string | Uint8Array> = 
     keys,
     secrets,
     vault,
+    /** Opens the note, with a text that may not be saved yet. */
+    edit: (text: () => string) => {
+      const View = MarkdownView as unknown as new (file: TFile, text: () => string) => MarkdownView;
+      views.push(new View(note, text));
+    },
     local,
     frontMatter,
     node,
@@ -593,6 +609,74 @@ describe('uploading', () => {
     expect(t.contents()).toEqual(['A']);
     expect(t.posts).toEqual([]);
     expect(notices().at(-1)).toContain('changed during the upload');
+  });
+
+  it.each([
+    [
+      'changed',
+      (t: Awaited<ReturnType<typeof setup>>) => void (t.vault.get('a.png')!.content = 'x'),
+    ],
+    ['removed', (t: Awaited<ReturnType<typeof setup>>) => void t.vault.delete('a.png')],
+  ])(
+    'publishes nothing when an uploaded image is %s before the last one is done',
+    async (_case, change) => {
+      const t = await setup('![[a.png]] ![[b.png]]', two);
+      const { answer } = t.host;
+      t.host.answer = async content => {
+        if (content === 'B') change(t);
+        return answer(content);
+      };
+      await t.publish();
+      expect(t.contents()).toEqual(['A', 'B']);
+      expect(t.posts).toEqual([]);
+      expect(notices().at(-1)).toContain('"a.png" was');
+      expect(notices().at(-1)).toContain('already public: "a.png", "b.png"');
+    },
+  );
+
+  describe('while the note is edited', () => {
+    async function publishWith(change: (t: Awaited<ReturnType<typeof setup>>) => void) {
+      const t = await setup('![[a.png]]', two);
+      const { answer } = t.host;
+      t.host.answer = async content => {
+        change(t);
+        return answer(content);
+      };
+      return t;
+    }
+
+    it.each(['![[a.png]] more', 'deleted'])('publishes nothing (%s)', async text => {
+      const t = await publishWith(t => t.setBody(text));
+      await t.publish();
+      expect(t.contents()).toEqual(['A']);
+      expect(t.posts).toEqual([]);
+      expect(t.frontMatter).toEqual({ permlink: 'p', tags: 'a' });
+      expect(notices().at(-1)).toContain('the note changed during the upload');
+    });
+
+    it('also sees a change that is not saved yet', async () => {
+      let text = 'text';
+      const t = await publishWith(() => (text = 'new text'));
+      t.edit(() => text);
+      await t.publish();
+      expect(t.posts).toEqual([]);
+    });
+
+    it('goes on when a text that was not saved is saved', async () => {
+      const t = await publishWith(t => t.setBody('new\r\ntext'));
+      t.edit(() => 'new\ntext');
+      await t.publish();
+      expect(t.posts).toHaveLength(1);
+    });
+
+    it('goes on as before when nothing is uploaded', async () => {
+      const t = await publishWith(() => undefined);
+      await t.open();
+      await t.turnOff();
+      t.setBody('other');
+      await t.press();
+      expect(t.posts).toHaveLength(1);
+    });
   });
 
   it('puts neither the key nor the signature in a notice or the console', async () => {

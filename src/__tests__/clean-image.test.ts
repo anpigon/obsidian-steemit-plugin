@@ -27,15 +27,15 @@ import {
   webp,
 } from './helpers/images';
 
-const clean = (file: Uint8Array) => cleanImage(file).bytes;
+const clean = async (file: Uint8Array) => (await cleanImage(file)).bytes;
 const jpeg = (...parts: Part[]) => bytes('\xff\xd8', ...parts, '\xff\xd9');
 const damaged = 'damaged or incomplete';
 
 describe('removing metadata', () => {
-  it.each(types)('leaves only what shows the picture of a %s file', type => {
+  it.each(types)('leaves only what shows the picture of a %s file', async type => {
     const { file, clean: expected } = located[type];
     const before = file.slice();
-    const result = cleanImage(file);
+    const result = await cleanImage(file);
     expect(result.type).toBe(type);
     // Also proves that the compressed data, the frames and the number of loops are the same.
     expect(Buffer.from(result.bytes).toString('latin1')).toBe(
@@ -48,8 +48,8 @@ describe('removing metadata', () => {
     expect(Buffer.from(result.bytes).includes('LEAK')).toBe(false);
   });
 
-  it.each(types)('does not change a %s file that is clean', type => {
-    expect(clean(located[type].clean)).toEqual(located[type].clean);
+  it.each(types)('does not change a %s file that is clean', async type => {
+    expect(await clean(located[type].clean)).toEqual(located[type].clean);
   });
 
   it.each([
@@ -66,15 +66,15 @@ describe('removing metadata', () => {
       'WebP with transparency',
       webp(chunk('VP8X', [0x10, 0, 0, 0], canvas), chunk('ALPH', 'a'), chunk('VP8 ', VP8)),
     ],
-  ])('does not change a simple %s', (_name, file) => {
-    expect(clean(file)).toEqual(file);
+  ])('does not change a simple %s', async (_name, file) => {
+    expect(await clean(file)).toEqual(file);
   });
 
-  it.each([1, 2, 3, 4, 5, 6, 7, 8])('keeps the orientation %i', orientation => {
+  it.each([1, 2, 3, 4, 5, 6, 7, 8])('keeps the orientation %i', async orientation => {
     for (const order of ['MM', 'II'] as const) {
       const file = jpeg(segment(0xe1, 'Exif\0\0', exif(orientation, order)), ...tables, ...scans);
       const kept = orientation > 1 ? [segment(0xe1, 'Exif\0\0', onlyOrientation(orientation))] : [];
-      expect(clean(file)).toEqual(jpeg(...kept, ...tables, ...scans));
+      expect(await clean(file)).toEqual(jpeg(...kept, ...tables, ...scans));
     }
   });
 
@@ -83,19 +83,19 @@ describe('removing metadata', () => {
     ['a directory outside of the data', bytes('MM\0*\xff\xff\xff\xff')],
     ['more entries than there are', bytes('II*\0\x08\0\0\0\xff\xff')],
     ['nothing', bytes()],
-  ])('leaves out EXIF data with %s', (_case, data) => {
+  ])('leaves out EXIF data with %s', async (_case, data) => {
     const file = jpeg(segment(0xe1, 'Exif\0\0', data), ...tables, ...scans);
-    expect(clean(file)).toEqual(jpeg(...tables, ...scans));
+    expect(await clean(file)).toEqual(jpeg(...tables, ...scans));
   });
 
-  it('reads the orientation of a WebP file with and without the prefix', () => {
+  it('reads the orientation of a WebP file with and without the prefix', async () => {
     for (const prefix of ['', 'Exif\0\0']) {
       const file = webp(
         chunk('VP8X', [0x08, 0, 0, 0], canvas),
         chunk('VP8L', VP8L),
         chunk('EXIF', prefix, exif(6)),
       );
-      expect(clean(file)).toEqual(
+      expect(await clean(file)).toEqual(
         webp(
           chunk('VP8X', [0x08, 0, 0, 0], canvas),
           chunk('VP8L', VP8L),
@@ -107,23 +107,25 @@ describe('removing metadata', () => {
 });
 
 describe('files that are not understood', () => {
-  it.each(types)('refuses a %s file that ends too early, wherever that is', type => {
+  it.each(types)('refuses a %s file that ends too early, wherever that is', async type => {
     const file = located[type].clean;
     for (let length = 12; length < file.length; length++) {
-      expect(() => cleanImage(file.slice(0, length)), `${length} bytes`).toThrow(damaged);
+      await expect(cleanImage(file.slice(0, length)), `${length} bytes`).rejects.toThrow(damaged);
     }
   });
 
-  it.each(types)('survives a %s file with any damaged byte', type => {
+  it.each(types)('survives a %s file with any damaged byte', async type => {
     const { file } = located[type];
     for (let at = 0; at < file.length; at++) {
       for (const value of [0x00, 0x7f, 0xff]) {
         const broken = file.slice();
         broken[at] = value;
         try {
-          expect(cleanImage(broken).bytes.length).toBeLessThanOrEqual(file.length);
+          expect((await clean(broken)).length).toBeLessThanOrEqual(file.length);
         } catch (error) {
-          expect((error as Error).message).toMatch(/^(damaged or incomplete|this type is not)/);
+          expect((error as Error).message).toMatch(
+            /^(damaged or incomplete|this type is not|its colour profile)/,
+          );
         }
       }
     }
@@ -154,6 +156,24 @@ describe('files that are not understood', () => {
     ['a GIF without a picture', bytes(gifStart, control(1), '\x3b')],
     ['a WebP that is longer than the file', bytes('RIFF', little(0xffffffff, 4), 'WEBP')],
     ['a WebP chunk that is longer than the file', webp('VP8 ', little(0xfffffff0, 4), VP8)],
+    ['a VP8 picture without its whole header', webp(chunk('VP8 ', VP8.slice(0, 9)))],
+    ['a VP8L picture without its whole header', webp(chunk('VP8L', VP8L.slice(0, 4)))],
+    [
+      'a frame without the whole header of its picture',
+      webp(
+        chunk('VP8X', [2, 0, 0, 0], canvas),
+        chunk('ANIM', '123456'),
+        chunk('ANMF', Array(16).fill(0), chunk('VP8L', VP8L.slice(0, 4))),
+      ),
+    ],
+    [
+      'a frame without the whole header of its lossy picture',
+      webp(
+        chunk('VP8X', [2, 0, 0, 0], canvas),
+        chunk('ANIM', '123456'),
+        chunk('ANMF', Array(16).fill(0), chunk('VP8 ', VP8.slice(0, 9))),
+      ),
+    ],
     ['a WebP with another picture format', webp(chunk('VP8 ', LEAK))],
     [
       'an animation without frames',
@@ -163,18 +183,18 @@ describe('files that are not understood', () => {
       'a frame that is too short',
       webp(chunk('VP8X', [2, 0, 0, 0], canvas), chunk('ANIM', '123456'), chunk('ANMF', 'x')),
     ],
-  ])('refuses %s', (_case, file) => {
-    expect(() => cleanImage(file)).toThrow(damaged);
+  ])('refuses %s', async (_case, file) => {
+    await expect(cleanImage(file)).rejects.toThrow(damaged);
   });
 
   it.each([bytes(), bytes('<svg/>'), bytes('BM', LEAK), bytes('\0\0\0\x18ftypheic')])(
     'refuses another type',
-    file => {
-      expect(() => cleanImage(file)).toThrow('this type is not supported');
+    async file => {
+      await expect(cleanImage(file)).rejects.toThrow('this type is not supported');
     },
   );
 
-  it('is quick for large files with very many parts', () => {
+  it('is quick for large files with very many parts', async () => {
     const start = performance.now();
     const many = 400_000;
     const blocks = bytes(
@@ -183,13 +203,13 @@ describe('files that are not understood', () => {
       Array.from({ length: many }, () => [1, 1]).flat(),
       [0, 0x3b],
     );
-    expect(clean(blocks)).toEqual(blocks);
+    expect(await clean(blocks)).toEqual(blocks);
     const markers = jpeg(...picture, new Uint8Array(many * 2).fill(0xff));
-    expect(clean(markers)).toEqual(jpeg(...picture));
+    expect(await clean(markers)).toEqual(jpeg(...picture));
     const empty = pngChunk('IDAT');
     const chunks = new Uint8Array(empty.length * many);
     for (let i = 0; i < many; i++) chunks.set(empty, i * empty.length);
-    expect(clean(png(chunks)).length).toBe(png(chunks).length);
+    expect((await clean(png(chunks))).length).toBe(png(chunks).length);
     expect(performance.now() - start).toBeLessThan(15_000);
   });
 });

@@ -127,6 +127,20 @@ describe('remembered addresses', () => {
     expect(urls.get('a')).toBe('https://host/a');
   });
 
+  it.each([
+    'https://',
+    'https:///a/b',
+    'https://?a',
+    'https://#a',
+    'https://:443/a',
+    'https://user@/a',
+    'https://a:x/b',
+    'https://a b/c',
+    '//a/b',
+    'http://a/b',
+    'ftp://a/b',
+  ])('does not accept %s', url => expect(isImageUrl(url)).toBe(false));
+
   it.each(['https://a/b', 'https://steemitimages.com/D/image.png'])('accepts %s', url =>
     expect(isImageUrl(url)).toBe(true),
   );

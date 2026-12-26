@@ -41,6 +41,9 @@ describe('finding embeds', () => {
     ['| ` |\n| ![[photo.png]] |\n| ` |', 'photo.png', ''],
     ['`code` ![[photo.png]] `code`', 'photo.png', ''],
     ['```\ncode\n```\n![[photo.png]]', 'photo.png', ''],
+    ['- a\n  ```\n  code\n\n![[photo.png]]', 'photo.png', ''],
+    ['- a\n  ```\n  code\n- ![[photo.png]]', 'photo.png', ''],
+    ['> - a\n>   ```\n>   code\n\n![[photo.png]]', 'photo.png', ''],
   ])('reads %j', (text, path, alt) => {
     expect(found(text)).toEqual([[path, alt]]);
   });
@@ -66,6 +69,14 @@ describe('finding embeds', () => {
     'a\n\n    ![[photo.png]]\n\n    ![[photo.png]]',
     'a\n\n\t![[photo.png]]',
     '# a\n    ![[photo.png]]',
+    '- a\n  ```\n  ![[photo.png]]',
+    '- a\n  ```\n\n  ![[photo.png]]\n    ![[photo.png]]\n',
+    '- ```\n  ![[photo.png]]',
+    '1. a\n   ~~~\n   ![[photo.png]]',
+    '  ```\n  ![[photo.png]]\n![[photo.png]]',
+    '    ```\n    ![[photo.png]]',
+    '> - a\n>   ```\n>   ![[photo.png]]',
+    'a `b\n  ```\n  ![[photo.png]]',
     '- a\n\n      ![[photo.png]]\n      ![[photo.png]]',
     '>     ![[photo.png]]',
   ])('leaves %j alone', text => {

@@ -18,7 +18,7 @@ export async function readImage(vault: Vault, file: TFile) {
   } catch (cause) {
     throw new Error('could not be read', { cause });
   }
-  const image = cleanImage(new Uint8Array(content));
+  const image = await cleanImage(new Uint8Array(content));
   return { ...image, hash: bytesToHex(sha256(image.bytes)) };
 }
 
@@ -72,6 +72,11 @@ async function readListed(vault: Vault, { path, hash }: ListedImage) {
   return image.bytes;
 }
 
+/** Fails unless all images are still what the publish window listed. */
+export async function checkListed(images: ListedImage[], vault: Vault) {
+  for (const image of images) await readListed(vault, image);
+}
+
 /** Uploads the images that have no address yet, one after another, and gives them their address. */
 export async function uploadImages(
   images: ListedImage[],
@@ -81,10 +86,8 @@ export async function uploadImages(
   onProgress: (path: string, number: number, total: number) => void,
 ) {
   // All of them first, because an uploaded image stays public when a later one stops the post.
-  for (const image of images) {
-    await readListed(vault, image);
-    image.url ??= urls.get(image.hash);
-  }
+  await checkListed(images, vault);
+  for (const image of images) image.url ??= urls.get(image.hash);
 
   const total = new Set(images.filter(({ url }) => !url).map(({ hash }) => hash)).size;
   let number = 0;

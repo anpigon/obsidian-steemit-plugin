@@ -57,6 +57,8 @@ export interface PublishOptions {
   ) => void;
   warnings?: string[];
   images?: PostImages;
+  /** The text of the note at this moment. Needed when there are images. */
+  readNote?: () => Promise<string>;
   /** The note's property, which the user can change to anything. */
   record?: unknown;
 }
@@ -383,6 +385,8 @@ export class SubmitConfirmModal extends Modal {
     const { images } = this;
     this.showTarget({ account, kind: 'checking' }, true);
     const compared = this.withKnownImages(post);
+    const readNote = async () => this.options.readNote?.().catch(() => undefined);
+    const text = images && (await readNote());
     const target = await this.lookUp(compared);
     if (id !== this.lookupId) return;
 
@@ -412,7 +416,10 @@ export class SubmitConfirmModal extends Modal {
       post.category = this.fixedCategory(target) ?? post.category;
       if (images) {
         const isCurrent = async () =>
-          sameTarget(target, await this.lookUp(compared)) && this.options.isNoteCurrent();
+          sameTarget(target, await this.lookUp(compared)) &&
+          this.options.isNoteCurrent() &&
+          text !== undefined &&
+          text === (await readNote());
         postOptions.images = { ...images, isCurrent };
       }
       if (target.kind === 'update') {

@@ -6,6 +6,8 @@ interface Fence {
   marker: string;
   indent: number;
   quoteDepth: number;
+  /** Whether a less indented line ends it as well. */
+  contained: boolean;
 }
 
 const QUOTE_PREFIX = /^(?: {0,3}>[ \t]?)*/;
@@ -29,25 +31,33 @@ function closesFence(line: string, fence: Fence) {
   );
 }
 
-function openFence(lines: string[], index: number, inList: boolean): Fence | null {
+const isLessIndented = (rest: string, { indent }: Fence) =>
+  !!rest.trim() && rest.search(/\S/) < indent;
+
+function openFence(
+  lines: string[],
+  index: number,
+  inList: boolean,
+  allowUnclosed = false,
+): Fence | null {
   const { quoteDepth, rest } = splitQuote(lines[index]);
   const match = FENCE_OPEN.exec(rest.trimEnd());
   if (!match) return null;
 
   const [, spaces, listMarker = '', marker] = match;
-  const fence = { marker, quoteDepth, indent: spaces.length + listMarker.length };
+  // Inside a list or an indented block, the fence cannot reach past a less indented line.
+  const contained = !!listMarker || spaces.length > 3 || (!!spaces && inList);
+  const fence = { marker, quoteDepth, indent: spaces.length + listMarker.length, contained };
   // An unclosed fence runs to the end of the note only when it cannot be anything else.
   if (!listMarker && !spaces) return fence;
 
-  // Inside a list or an indented block, the fence cannot reach past a less indented line.
-  const contained = !!listMarker || spaces.length > 3 || (!!spaces && inList);
   for (const line of lines.slice(index + 1)) {
     const quoted = splitQuote(line);
     if (quoted.quoteDepth < quoteDepth) break;
-    if (contained && quoted.rest.trim() && quoted.rest.search(/\S/) < fence.indent) break;
+    if (contained && isLessIndented(quoted.rest, fence)) break;
     if (closesFence(line, fence)) return fence;
   }
-  return null;
+  return allowUnclosed ? fence : null;
 }
 
 // Returns the position after the closing backticks, or null if the run is not a code span.
@@ -111,11 +121,15 @@ interface TextLine {
   stop?: boolean;
 }
 
-/** Goes through the lines of a note and tells code blocks apart from text. */
+/**
+ * Goes through the lines of a note and tells code blocks apart from text. A fence that is indented
+ * and never closed is text, unless `allowUnclosed` is set.
+ */
 function walkLines(
   lines: string[],
   onCode: (line: string) => void,
   onText: (line: string, index: number, inList: boolean) => TextLine,
+  allowUnclosed = false,
 ) {
   let open = false;
   let fence: Fence | null = null;
@@ -127,12 +141,17 @@ function walkLines(
     const blank = !line.trim();
     const startsOpen = open;
 
-    if (fence && splitQuote(line).quoteDepth < fence.quoteDepth) fence = null;
+    if (fence) {
+      const { quoteDepth, rest } = splitQuote(line);
+      const ends =
+        quoteDepth < fence.quoteDepth || (fence.contained && isLessIndented(rest, fence));
+      if (ends) fence = null;
+    }
 
     if (fence) {
       onCode(line);
       if (closesFence(line, fence)) fence = null;
-    } else if (!startsOpen && (fence = openFence(lines, index, inList))) {
+    } else if (!startsOpen && (fence = openFence(lines, index, inList, allowUnclosed))) {
       onCode(line);
       inIndentedCode = false;
       if (LIST_ITEM.test(line)) inList = true;
@@ -211,7 +230,7 @@ function paragraphFrom(lines: string[], index: number) {
     const next = splitQuote(lines[end]);
     if (next.quoteDepth !== quoteDepth || !next.rest.trim()) break;
     if (/^\s*\|/.test(next.rest) || LIST_ITEM.test(next.rest) || HEADING.test(next.rest)) break;
-    if (openFence(lines, end, false)) break;
+    if (openFence(lines, end, false, true)) break;
     end++;
   }
   return lines.slice(index, end).join('');
@@ -291,6 +310,8 @@ export function maskCode(content: string) {
       }
       return { open: spanLeft > 0 };
     },
+    // In doubt it is code, and the images in it are not uploaded.
+    true,
   );
 
   return mask;

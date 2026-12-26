@@ -7,7 +7,7 @@ import {
   listedAccounts,
   withAccounts,
 } from './helpers/accounts';
-import { ImageUrls, uploadImages } from './helpers/image-upload';
+import { checkListed, ImageUrls, uploadImages } from './helpers/image-upload';
 import { bodyWithImages } from './helpers/images';
 import { describeCheck, KeyStore } from './helpers/key-store';
 import { accountOf, noteAccount } from './helpers/note-account';
@@ -371,6 +371,7 @@ export default class SteemitPlugin extends Plugin {
         },
         warnings: publisher.warnings,
         images: publisher.images,
+        readNote: () => this.readNote(file),
       }).open();
     } catch (e) {
       new Notice(String(e));
@@ -394,6 +395,16 @@ export default class SteemitPlugin extends Plugin {
     }
   }
 
+  /** The text of a note as the user sees it, which can be newer than the file. */
+  private async readNote(file: TFile) {
+    const view = this.app.workspace
+      .getLeavesOfType('markdown')
+      .map(leaf => leaf.view)
+      .find(view => view instanceof MarkdownView && view.file === file) as MarkdownView | undefined;
+    const text = view ? view.getViewData() : await this.app.vault.read(file);
+    return text.replace(/\r\n/g, '\n');
+  }
+
   /** Uploads the images and returns the text of the post with their addresses. */
   private async uploadImages(
     client: SteemitClient,
@@ -412,9 +423,10 @@ export default class SteemitPlugin extends Plugin {
     // The uploads can take minutes, in which the post can be edited or the note can be synced.
     if (!(await isCurrent())) {
       throw new Error(
-        'The post on Steemit or the properties of the note changed during the upload, or could not be checked again. Run the command again.',
+        'The post on Steemit or the note changed during the upload, or could not be checked again. Run the command again.',
       );
     }
+    await checkListed(listed, this.app.vault);
     return bodyWithImages(parts);
   }
 

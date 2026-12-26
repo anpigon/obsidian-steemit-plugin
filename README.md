@@ -66,13 +66,13 @@ Images that a note shows from the vault, such as `![[photo.png]]` or `![My cat](
 
 **Uploaded images are public, and it may not be possible to remove them**, also when the post is not published in the end.
 
-The plugin uploads a copy without the location and other hidden metadata, such as the camera, the date, comments and embedded previews. Your file is not changed, and the picture is not compressed again. The copy keeps what is needed to show it: the colours with the colour profile, the orientation and the animation. What can be seen in the picture stays in it.
+The plugin uploads a copy without the location and other hidden metadata, such as the camera, the date, comments and embedded previews. Your file is not changed, and the picture is not compressed again. The copy keeps what is needed to show it: the colours with the colour profile (without its texts, which can name a person or a computer), the orientation and the animation. What can be seen in the picture stays in it.
 
 - The publish window lists each image that will be uploaded, and nothing is uploaded before you press the button. Images that a Dataview query shows are listed too. Images inside comments and code are left alone.
 - Turn off **Upload images** in that window to publish without uploading. The post then has the text of the embeds, and the images do not show.
-- Images of other types, such as SVG, and images that cannot be found are listed as not uploaded. So are damaged or incomplete files, because the plugin cannot remove their hidden metadata.
-- The name of the file is not sent. The alt text is the one in the note, as in `![[photo.png|My cat]]`. A size, such as `300`, is left out, and so is a label that is only the name of the file.
-- If an image cannot be uploaded, the post is not published. A notice names the image and the reason, and tells which images are already public. The same applies when an image, the note's account or its key changes in the meantime.
+- Images of other types, such as SVG, and images that cannot be found are listed as not uploaded. So are damaged or incomplete files, and those with an unusual colour profile, because the plugin cannot remove their hidden metadata. These images do not stop the post.
+- The name of an uploaded file is not sent, and is not in the post. An image that is not uploaded keeps its embed in the text of the post, with the name. The alt text is the one in the note, as in `![[photo.png|My cat]]`. A size, such as `300`, is left out, and so is a label that is only the name of the file.
+- If an upload is tried and fails, the post is not published. A notice names the image and the reason, and tells which images are already public. The same applies when the note, one of the images, the post on Steemit, the account or its key changes during the upload.
 - The plugin remembers the address of each uploaded image on this device, by its content. When you publish the note again, only new and changed images are uploaded.
 
 Images written as HTML or as a reference, such as `![My cat][cat]`, are not uploaded or listed.

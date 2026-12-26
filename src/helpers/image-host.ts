@@ -14,8 +14,17 @@ const IMAGE_HOST = 'https://steemitimages.com';
 const UPLOAD_TIMEOUT = 2 * 60 * 1000;
 
 /** Whether this is an address that can be put in a markdown image as it is. */
-export const isImageUrl = (url: unknown): url is string =>
-  typeof url === 'string' && /^https:\/\/[^\s()<>"'\\]+$/.test(url);
+export function isImageUrl(url: unknown): url is string {
+  // `new URL` also accepts `https:///a/b`, and reads `a` as the host.
+  if (typeof url !== 'string' || !/^https:\/\/[^/\s()<>"'\\][^\s()<>"'\\]*$/.test(url))
+    return false;
+  try {
+    const { protocol, hostname } = new URL(url);
+    return protocol === 'https:' && !!hostname;
+  } catch {
+    return false;
+  }
+}
 
 /** The only place where anything is sent to the image host. Whoever has the file can see it. */
 function sendImage(username: string, signature: string, contentType: string, body: ArrayBuffer) {

@@ -1,4 +1,5 @@
 import { concatBytes, utf8ToBytes } from '@noble/hashes/utils.js';
+import { deflateSync } from 'zlib';
 
 /** Images made in code. They have the structure of real ones, but show no picture. */
 
@@ -90,12 +91,92 @@ export const webp = (...chunks: Part[]) => {
   return bytes('RIFF', little(content.length, 4), content);
 };
 
+export type Tag = [name: string, data: Part, sharedWith?: string];
+
+/** A colour profile. `header` are the parts of the header that are not needed. */
+export function profile(tags: Tag[], { version = 4, use = 'mntrRGB XYZ ', secret = false } = {}) {
+  const places = new Map<string, number[]>();
+  let position = 132 + tags.length * 12;
+  const content: Part[] = [];
+  const add = (...data: Part[]) => {
+    content.push(...data);
+    position += bytes(...data).length;
+  };
+  if (secret) add(LEAK, '  ');
+  const table = tags.map(([name, data, sharedWith]) => {
+    if (!sharedWith) {
+      const length = bytes(data).length;
+      places.set(name, [...big(position, 4), ...big(length, 4)]);
+      add(data, Array(-length & 3).fill(secret ? 0x4c : 0));
+    }
+    return bytes(name, places.get(sharedWith ?? name) ?? []);
+  });
+  if (secret) add(LEAK, '  ');
+  const hide = (text: string) => (secret ? text : text.replace(/[^]/g, '\0'));
+  const header = bytes(
+    [...big(position, 4), ...bytes(hide('LEAK')), version, 0x10],
+    hide('LE'),
+    use,
+    hide('LEAK12.3456N'),
+    'acsp',
+    hide('LEAK12.3456N65.4321W....'),
+    big(1, 4),
+    [0, 0, 0xf6, 0xd6, 0, 1, 0, 0, 0, 0, 0xd3, 0x2d],
+    hide('LEAK'.repeat(12)),
+  );
+  return bytes(header, big(tags.length, 4), ...table, ...content);
+}
+
+/** The start of a tag. The bytes after the type are reserved. */
+const start = (type: string, secret: boolean) => bytes(type, secret ? 'LEAK' : '\0\0\0\0');
+export const xyz = (value: number, secret = false) =>
+  bytes(start('XYZ ', secret), big(value, 4), big(value + 1, 4), big(value + 2, 4));
+export const curv = (secret = false) => bytes(start('curv', secret), big(2, 4), [0, 1, 255, 255]);
+export const para = (secret = false) =>
+  bytes(start('para', secret), [0, 0], secret ? 'LE' : [0, 0], big(0x20000, 4));
+const neutral = bytes(
+  'mluc\0\0\0\0',
+  big(1, 4),
+  big(12, 4),
+  'enUS',
+  big(6, 4),
+  big(28, 4),
+  '\0I\0C\0C',
+);
+export const neutralTexts: Tag[] = [
+  ['desc', neutral],
+  ['cprt', neutral],
+];
+const colours = (secret: boolean): Tag[] => [
+  ['wtpt', xyz(10, secret)],
+  ['rXYZ', xyz(20, secret)],
+  ['gXYZ', xyz(30, secret)],
+  ['bXYZ', xyz(40, secret)],
+  ['rTRC', bytes(para(secret), secret ? LEAK : [])],
+  ['gTRC', [], 'rTRC'],
+  ['bTRC', curv(secret)],
+  ['chad', bytes(start('sf32', secret), Array(36).fill(7))],
+];
+
+/** A profile with names in it, and what has to be left of it. */
+export const namedProfile = profile(
+  [
+    ['desc', bytes('mluc\0\0\0\0', LEAK)],
+    ...colours(true),
+    ['cprt', bytes('text\0\0\0\0', LEAK)],
+    ['dmnd', bytes('desc\0\0\0\0', LEAK)],
+    ['mmod', LEAK],
+    ['vcgt', LEAK],
+  ],
+  { secret: true },
+);
+export const plainProfile = profile([...neutralTexts, ...colours(false)]);
+
 const JFIF = 'JFIF\0\x01\x02\x01\0\x48\0\x48';
 const XMP = 'http://ns.adobe.com/xap/1.0/\0';
-const jpegIcc = [
-  segment(0xe2, 'ICC_PROFILE\0\x01\x02', 'profile, '),
-  segment(0xe2, 'ICC_PROFILE\0\x02\x02', 'second part'),
-];
+/** The segments of a profile, which can be cut at any place and come in any order. */
+export const jpegProfile = (...parts: Part[]) =>
+  parts.map((part, i) => segment(0xe2, 'ICC_PROFILE\0', [i + 1, parts.length], part)).reverse();
 const adobe = 'Adobe\0\x64\0\0\0\0\x01';
 const tables = [
   segment(0xdb, [0], Array(64).fill(1), [0x11], Array(128).fill(2)),
@@ -155,7 +236,11 @@ export const located: Record<
       segment(0xe1, XMP, `<x exif:GPSLatitude="${LEAK}"/>`),
       segment(0xe1, 'http://ns.adobe.com/xmp/extension/\0', Array(40).fill(65), LEAK),
       segment(0xe2, 'MPF\0MM\0*', LEAK),
-      ...jpegIcc,
+      ...jpegProfile(
+        namedProfile.slice(0, 150),
+        namedProfile.slice(150, 300),
+        namedProfile.slice(300),
+      ),
       segment(0xe2, 'urn:iso:std:iso:ts:21496:-1\0', LEAK),
       segment(0xed, 'Photoshop 3.0\x008BIM\x04\x04\0\0\0\0\0\x20\x1c\x02\x5a', LEAK),
       segment(0xee, adobe, LEAK),
@@ -179,7 +264,7 @@ export const located: Record<
       '\xff\xd8',
       segment(0xe0, JFIF, [0, 0]),
       segment(0xe1, 'Exif\0\0', onlyOrientation(6)),
-      ...jpegIcc,
+      ...jpegProfile(plainProfile),
       segment(0xee, adobe),
       ...tables,
       ...scans,
@@ -189,7 +274,7 @@ export const located: Record<
   png: {
     file: bytes(
       png(
-        pngChunk('iCCP', `${LEAK}\0\0`, 'profile'),
+        pngChunk('iCCP', `${LEAK}\0\0`, deflateSync(namedProfile)),
         ...pngColours,
         pngChunk('tEXt', 'Comment\0', LEAK),
         pngChunk('zTXt', 'Raw profile type exif\0\0', LEAK),
@@ -205,7 +290,7 @@ export const located: Record<
       '\xff\xd8\xff',
     ),
     clean: png(
-      pngChunk('iCCP', 'ICC\0\0', 'profile'),
+      pngChunk('iCCP', 'ICC\0\0', deflateSync(plainProfile)),
       ...pngColours,
       pngChunk('eXIf', onlyOrientation(8)),
       ...pngFrames,
@@ -249,7 +334,7 @@ export const located: Record<
       webp(
         chunk('VP8X', [0xff, 1, 2, 3], canvas),
         chunk('LEAK', LEAK),
-        chunk('ICCP', 'profile'),
+        chunk('ICCP', namedProfile),
         chunk('ANIM', [1, 2, 3, 4, 3, 0]),
         chunk('ANMF', frame, chunk('ALPH', 'alpha'), chunk('VP8 ', VP8), chunk('LEAK', LEAK)),
         chunk('ANMF', frame, chunk('LEAK', LEAK), chunk('VP8L', VP8L)),
@@ -261,7 +346,7 @@ export const located: Record<
     clean: webp(
       // Colour profile, transparency, EXIF and animation, but not XMP.
       chunk('VP8X', [0x3a, 0, 0, 0], canvas),
-      chunk('ICCP', 'profile'),
+      chunk('ICCP', plainProfile),
       chunk('ANIM', [1, 2, 3, 4, 3, 0]),
       chunk('ANMF', frame, chunk('ALPH', 'alpha'), chunk('VP8 ', VP8)),
       chunk('ANMF', frame, chunk('VP8L', VP8L)),

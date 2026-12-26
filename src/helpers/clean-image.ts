@@ -1,5 +1,8 @@
 import { utf8ToBytes } from '@noble/hashes/utils.js';
 
+import { check, hasText, join, slice, uint, uintBytes } from './bytes';
+import { cleanProfile, deflate, inflate, PROFILE_PROBLEM } from './clean-profile';
+
 // Copies only what is needed to show an image, so that a location or other hidden data cannot be
 // left in a place that nobody thought of. The compressed picture is copied as it is.
 // Whatever is not understood stops the copy: the original is never used instead.
@@ -9,42 +12,6 @@ export type ImageType = 'png' | 'jpg' | 'gif' | 'webp';
 export interface CleanImage {
   type: ImageType;
   bytes: Uint8Array;
-}
-
-function check(valid: boolean): asserts valid {
-  if (!valid) throw new Error('damaged');
-}
-
-/** Part of a file. Every read goes through here, so none can leave the file. */
-function slice(bytes: Uint8Array, start: number, length: number) {
-  check(start >= 0 && length >= 0 && start + length <= bytes.length);
-  return bytes.subarray(start, start + length);
-}
-
-const uint = (bytes: Uint8Array, start: number, size: number, littleEndian = false) => {
-  const digits = Array.from(slice(bytes, start, size));
-  if (littleEndian) digits.reverse();
-  return digits.reduce((value, digit) => value * 256 + digit, 0);
-};
-
-function uintBytes(value: number, size: number, littleEndian = false) {
-  const digits = Array.from({ length: size }, (_, i) => (value / 256 ** (size - 1 - i)) & 0xff);
-  return Uint8Array.from(littleEndian ? digits.reverse() : digits);
-}
-
-function hasText(bytes: Uint8Array, start: number, text: string) {
-  return [...text].every((char, i) => bytes[start + i] === char.charCodeAt(0));
-}
-
-// There can be too many parts for the arguments of a function.
-function join(parts: Uint8Array[]) {
-  const result = new Uint8Array(parts.reduce((length, part) => length + part.length, 0));
-  let position = 0;
-  for (const part of parts) {
-    result.set(part, position);
-    position += part.length;
-  }
-  return result;
 }
 
 const ORIENTATION = 0x0112;
@@ -125,7 +92,7 @@ function pngChunk(name: string, data: Uint8Array) {
   return join([uintBytes(data.length, 4), content, uintBytes(crc32(content), 4)]);
 }
 
-function cleanPng(file: Uint8Array) {
+async function cleanPng(file: Uint8Array) {
   const kept: Uint8Array[] = [PNG_SIGNATURE];
   const seen = new Set<string>();
   let position = PNG_SIGNATURE.length;
@@ -144,10 +111,11 @@ function cleanPng(file: Uint8Array) {
       check(PNG_CHUNKS[name](length) && !(name === 'IHDR' && seen.has(name)));
       kept.push(chunk);
     } else if (name === 'iCCP') {
-      // The name of the profile is free text.
+      // A free name, a zero, the number of the only compression method, and the profile.
       const nameLength = data.indexOf(0);
-      check(nameLength > 0 && nameLength < 80);
-      kept.push(pngChunk(name, join([utf8ToBytes('ICC'), data.subarray(nameLength)])));
+      check(nameLength > 0 && nameLength < 80 && data[nameLength + 1] === 0 && !seen.has(name));
+      const profile = cleanProfile(await inflate(data.slice(nameLength + 2)));
+      kept.push(pngChunk(name, join([utf8ToBytes('ICC\0\0'), await deflate(profile)])));
     } else if (name === 'eXIf') {
       const orientation = seen.has(name) ? 1 : readOrientation(data);
       if (orientation > 1) kept.push(pngChunk(name, orientationExif(orientation)));
@@ -212,10 +180,36 @@ function findScanEnd(file: Uint8Array, position: number) {
   }
 }
 
+const ICC_NAME = utf8ToBytes('ICC_PROFILE\0');
+const ICC_PART = 0xffff - 2 - ICC_NAME.length - 2;
+
+/** The segments of a colour profile. Each one has its number and how many there are. */
+function cleanJpegProfile(segments: Uint8Array[]) {
+  if (!segments.length) return [];
+  const parts: Uint8Array[] = [];
+  for (const data of segments) {
+    const number = uint(data, ICC_NAME.length, 1);
+    check(uint(data, ICC_NAME.length + 1, 1) === segments.length);
+    check(number >= 1 && number <= segments.length && !parts[number - 1]);
+    parts[number - 1] = data.subarray(ICC_NAME.length + 2);
+  }
+  const profile = cleanProfile(join(parts));
+  const total = Math.ceil(profile.length / ICC_PART);
+  return Array.from({ length: total }, (_, i) =>
+    jpegSegment(
+      0xe2,
+      ICC_NAME,
+      Uint8Array.of(i + 1, total),
+      profile.subarray(i * ICC_PART, (i + 1) * ICC_PART),
+    ),
+  );
+}
+
 function cleanJpeg(file: Uint8Array) {
   const kept: Uint8Array[] = [];
   let jfif: Uint8Array | undefined;
   let exif: Uint8Array | undefined;
+  const profile: Uint8Array[] = [];
   let hasFrame = false;
   let hasScan = false;
   let position = 2;
@@ -239,8 +233,8 @@ function cleanJpeg(file: Uint8Array) {
       jfif ??= jpegSegment(marker, data.subarray(0, 12), Uint8Array.of(0, 0));
     } else if (marker === 0xe1 && hasText(data, 0, 'Exif\0') && !hasScan) {
       exif ??= data.subarray(6);
-    } else if (marker === 0xe2 && hasText(data, 0, 'ICC_PROFILE\0')) {
-      kept.push(segment);
+    } else if (marker === 0xe2 && hasText(data, 0, 'ICC_PROFILE\0') && !hasScan) {
+      profile.push(data);
     } else if (marker === 0xee && hasText(data, 0, 'Adobe') && data.length >= 12) {
       kept.push(jpegSegment(marker, data.subarray(0, 12)));
     } else if (marker >= 0xe0) {
@@ -272,6 +266,7 @@ function cleanJpeg(file: Uint8Array) {
     ...(orientation > 1
       ? [jpegSegment(0xe1, utf8ToBytes('Exif\0\0'), orientationExif(orientation))]
       : []),
+    ...cleanJpegProfile(profile),
     join(kept),
     Uint8Array.of(0xff, 0xd9),
   ]);
@@ -359,7 +354,12 @@ function webpPicture(chunks: WebpChunk[]) {
   const pictures = chunks.filter(({ name }) => name === 'VP8 ' || name === 'VP8L');
   check(pictures.length === 1);
   const [{ name, data }] = pictures;
-  check(name === 'VP8L' ? data[0] === 0x2f : hasText(data, 3, '\x9d\x01\x2a'));
+  // The header has a signature and the size of the picture.
+  check(
+    name === 'VP8L'
+      ? data.length >= 5 && data[0] === 0x2f
+      : data.length >= 10 && hasText(data, 3, '\x9d\x01\x2a'),
+  );
   const alpha = name === 'VP8 ' ? chunks.filter(chunk => chunk.name === 'ALPH').slice(0, 1) : [];
   return [...alpha, ...pictures];
 }
@@ -384,10 +384,11 @@ function cleanWebp(file: Uint8Array) {
     const isAnimated = !!(header[0] & WEBP_ANIMATION);
     let flags = header[0] & (WEBP_ALPHA | WEBP_ANIMATION);
 
-    const profile = find('ICCP');
+    // Without the flag, a profile is not used.
+    const profile = header[0] & WEBP_ICC ? find('ICCP') : undefined;
     if (profile) {
       flags |= WEBP_ICC;
-      kept.push({ name: 'ICCP', data: profile });
+      kept.push({ name: 'ICCP', data: cleanProfile(profile) });
     }
     if (isAnimated) {
       const animation = find('ANIM');
@@ -436,12 +437,14 @@ const CLEANERS = { png: cleanPng, jpg: cleanJpeg, gif: cleanGif, webp: cleanWebp
  * A copy of an image without location and other metadata. Fails with a reason for the user when
  * the file is not understood completely.
  */
-export function cleanImage(file: Uint8Array): CleanImage {
+export async function cleanImage(file: Uint8Array): Promise<CleanImage> {
   const type = typeOf(file);
   if (!type) throw new Error('this type is not supported');
   try {
-    return { type, bytes: CLEANERS[type](file) };
+    return { type, bytes: await CLEANERS[type](file) };
   } catch (cause) {
-    throw new Error('damaged or incomplete, so hidden data cannot be removed', { cause });
+    const isProfile = (cause as Error).message === PROFILE_PROBLEM;
+    const problem = isProfile ? PROFILE_PROBLEM : 'damaged or incomplete';
+    throw new Error(`${problem}, so hidden data cannot be removed`, { cause });
   }
 }
