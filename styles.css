@@ -55,6 +55,9 @@
   color: grey;
   opacity: 0.8;
 }
+.steem-plugin button[hidden] {
+  display: none;
+}
 .steem-plugin__preview {
   --dialog-width: 800px;
 }

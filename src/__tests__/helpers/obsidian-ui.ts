@@ -144,6 +144,7 @@ export function obsidianUi(notice: (message: string) => void) {
       }
     },
     Setting,
+    AbstractInputSuggest: class {},
     Component: class {
       load() {}
       unload() {}

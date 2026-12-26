@@ -252,6 +252,7 @@ describe('Import post into a new note', () => {
       'publish',
       'import-from-url',
       'import-new-note',
+      'back-up-posts',
       'open-published-post',
     ]);
     expect(commands[2].callback).toBeTypeOf('function');
