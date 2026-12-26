@@ -33,7 +33,8 @@ export interface KeyStoreDeps {
 type KeyRole = 'posting' | 'notPosting' | 'noMatch';
 type LookupResult = KeyRole | 'noAccount' | 'noUsername' | 'offline';
 export type KeyCheck = LookupResult | 'noKey';
-export type EnterResult = 'saved' | 'invalid' | Exclude<LookupResult, 'posting'>;
+export type EnterResult =
+  'saved' | 'invalid' | 'usernameChanged' | Exclude<LookupResult, 'posting'>;
 
 export function describeCheck(result: KeyCheck, username: string): string {
   const name = `"${username.trim()}"`;
@@ -124,6 +125,8 @@ export class KeyStore {
   private queue: Promise<unknown> = Promise.resolve();
   /** The last username and key that were confirmed to belong together. */
   private confirmed: { username: string; publicKey: string; at: number } | null = null;
+  /** Number of the newest check. Only that one may change `confirmed`. */
+  private newestCheck = 0;
 
   constructor(private readonly deps: KeyStoreDeps) {}
 
@@ -150,11 +153,17 @@ export class KeyStore {
     if (!publicKey) return 'noKey';
     if (reuse && this.isConfirmed(username.trim(), publicKey)) return 'posting';
 
+    const check = this.check(username, publicKey);
+    const id = this.newestCheck;
     let timer: number | undefined;
     const timeout = new Promise<'offline'>(resolve => {
-      timer = window.setTimeout(() => resolve('offline'), TIMEOUT_MS);
+      timer = window.setTimeout(() => {
+        // A late answer no longer counts.
+        if (this.newestCheck === id) this.newestCheck++;
+        resolve('offline');
+      }, TIMEOUT_MS);
     });
-    const result = await Promise.race([this.check(username, publicKey), timeout]);
+    const result = await Promise.race([check, timeout]);
     window.clearTimeout(timer);
     return result;
   }
@@ -167,6 +176,7 @@ export class KeyStore {
       if (!publicKey) return 'invalid';
       const role = await this.check(username, publicKey);
       if (role !== 'posting') return role;
+      if (this.deps.settings().username.trim() !== username.trim()) return 'usernameChanged';
       await this.store(key, publicKey);
       return 'saved';
     });
@@ -247,10 +257,13 @@ export class KeyStore {
   private async check(input: string, publicKey: string): Promise<LookupResult> {
     const username = input.trim();
     if (!username) return 'noUsername';
+    const id = ++this.newestCheck;
     try {
       const account = await this.deps.lookupAccount(username);
       const result = account ? keyRole(publicKey, account) : 'noAccount';
-      this.confirmed = result === 'posting' ? { username, publicKey, at: Date.now() } : null;
+      if (id === this.newestCheck) {
+        this.confirmed = result === 'posting' ? { username, publicKey, at: Date.now() } : null;
+      }
       return result;
     } catch {
       return 'offline';

@@ -236,6 +236,24 @@ describe('Checking the key before the publish window opens', () => {
     expect(open).toHaveBeenCalledTimes(1);
   });
 
+  it.each(['username', 'key'])('does not open the window when the %s changes', async what => {
+    const { state, open, lookup, plugin, publish } = setup();
+    lookup.mockResolvedValue(accountOf(state.key ?? ''));
+    vi.mocked(Publisher.prototype.generate).mockImplementation(() => {
+      if (what === 'key') state.key = randomWif();
+      else Object.assign(plugin.settings ?? {}, { username: 'other' });
+      return Promise.resolve({ category: 'kr', permlink: 'p', title: 't', body: 'b', tags: '' });
+    });
+
+    await publish();
+
+    expect(open).not.toHaveBeenCalled();
+    expect(plugin.client).toBeUndefined();
+    expect(mockNotice.mock.calls).toEqual([
+      ['Error: The account settings changed. Run the command again.'],
+    ]);
+  });
+
   it('opens one window when the command is run again during the check', async () => {
     const { state, open, lookup, publish } = setup();
     lookup.mockResolvedValue(accountOf(state.key ?? ''));

@@ -268,6 +268,19 @@ describe('the user enters a new key', () => {
     expect(d.secrets.get(NAME) === next.wif).toBe(true);
   });
 
+  it('does not store the key when the username changes during the check', async () => {
+    const { d, key: stored } = upgrading();
+    await d.boot();
+    const typed = newKey();
+    d.lookup.mockImplementation(() => {
+      d.settings.username = 'other';
+      return Promise.resolve(account({ posting: typed }));
+    });
+    await expect(d.store.enterKey(typed.wif, 'tester')).resolves.toBe('usernameChanged');
+    expect(d.store.getKey() === stored.wif).toBe(true);
+    expect([...d.secrets.values()].includes(typed.wif)).toBe(false);
+  });
+
   it('does not save a key whose type cannot be checked', async () => {
     const d = device({});
     d.lookup.mockRejectedValue(new Error('net::ERR'));
@@ -442,6 +455,57 @@ describe('checking a key', () => {
       const result = d.store.checkKey('tester', key.wif);
       await vi.advanceTimersByTimeAsync(10_000);
       await expect(result).resolves.toBe('offline');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('ignores a valid answer that arrives after a newer check refused the key', async () => {
+    const { d, key } = upgrading();
+    let answer: (value: Authorities) => void = () => undefined;
+    d.lookup.mockReturnValueOnce(new Promise(resolve => (answer = resolve)));
+    const older = d.store.checkKey('tester', key.wif);
+    d.lookup.mockResolvedValue(account({}));
+    await expect(d.store.checkKey('tester', key.wif)).resolves.toBe('noMatch');
+    answer(account({ posting: key }));
+    await older;
+    await expect(d.store.checkKey('tester', key.wif, true)).resolves.toBe('noMatch');
+  });
+
+  it('ignores an answer that arrives after the time limit', async () => {
+    vi.useFakeTimers();
+    try {
+      const { d, key } = upgrading();
+      let answer: (value: Authorities) => void = () => undefined;
+      d.lookup.mockReturnValueOnce(new Promise(resolve => (answer = resolve)));
+      const late = d.store.checkKey('tester', key.wif);
+      await vi.advanceTimersByTimeAsync(10_000);
+      await expect(late).resolves.toBe('offline');
+      answer(account({ posting: key }));
+      await vi.advanceTimersByTimeAsync(0);
+      d.lookup.mockResolvedValue(account({}));
+      await expect(d.store.checkKey('tester', key.wif, true)).resolves.toBe('noMatch');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the answer of a newer check when an older one times out', async () => {
+    vi.useFakeTimers();
+    try {
+      const { d, key } = upgrading();
+      let answer: (value: Authorities) => void = () => undefined;
+      d.lookup.mockReturnValueOnce(new Promise(() => undefined));
+      const older = d.store.checkKey('tester', key.wif);
+      await vi.advanceTimersByTimeAsync(5_000);
+      d.lookup.mockReturnValueOnce(new Promise(resolve => (answer = resolve)));
+      const newer = d.store.checkKey('tester', key.wif);
+      await vi.advanceTimersByTimeAsync(5_000);
+      await expect(older).resolves.toBe('offline');
+      answer(account({ posting: key }));
+      await expect(newer).resolves.toBe('posting');
+      await d.store.checkKey('tester', key.wif, true);
+      expect(d.lookup).toHaveBeenCalledTimes(2);
     } finally {
       vi.useRealTimers();
     }

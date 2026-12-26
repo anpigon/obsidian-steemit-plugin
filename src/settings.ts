@@ -16,6 +16,7 @@ export const DEFAULT_SETTINGS: SteemitPluginSettings = {
 const KEY_RESULTS = {
   saved: "Saved in Obsidian's Keychain.",
   invalid: 'That is not a Steem private key. Enter the posting key, not the master password.',
+  usernameChanged: 'Not saved. The username was changed during the check. Select Save again.',
 };
 
 type TextSettingKey = 'category' | 'username' | 'tags' | 'rewardType';
@@ -174,8 +175,11 @@ export class SteemitSettingTab extends PluginSettingTab {
           try {
             const { username } = this;
             const result = await this.plugin.keys.enterKey(value, username);
-            if (result === 'saved' || result === 'invalid') new Notice(KEY_RESULTS[result]);
-            else new Notice(`Not saved. ${describeCheck(result, username)}`);
+            if (result === 'saved' || result === 'invalid' || result === 'usernameChanged') {
+              new Notice(KEY_RESULTS[result]);
+            } else {
+              new Notice(`Not saved. ${describeCheck(result, username)}`);
+            }
             if (result === 'saved') {
               this.keyConfirmed(username);
               this.refresh();
@@ -194,9 +198,11 @@ export class SteemitSettingTab extends PluginSettingTab {
           try {
             const { username } = this;
             const { keys } = this.plugin;
-            const result = await keys.checkKey(username, keys.getKey());
+            const key = keys.getKey();
+            const result = await keys.checkKey(username, key);
             new Notice(describeCheck(result, username));
-            if (result === 'posting') this.keyConfirmed(username);
+            const unchanged = this.username === username && keys.getKey() === key;
+            if (result === 'posting' && unchanged) this.keyConfirmed(username);
             this.keySetting?.setDesc(this.keyDescription());
           } catch (error) {
             console.warn('Steemit: could not check the key.', error);

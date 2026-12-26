@@ -187,6 +187,10 @@ export default class SteemitPlugin extends Plugin {
         throw new Error('Content is empty.');
       }
 
+      if (this.settings?.username.trim() !== username || this.keys.getKey() !== postingKey) {
+        throw new Error('The account settings changed. Run the command again.');
+      }
+
       this.client = new SteemitClient(username, postingKey);
 
       new SubmitConfirmModal(

@@ -123,7 +123,7 @@ function makeTab() {
     saveSettings: vi.fn().mockResolvedValue(undefined),
     keys: {
       inKeychain: () => inKeychain,
-      getKey: () => FAKE_KEY,
+      getKey: vi.fn(() => FAKE_KEY),
       enterKey: vi.fn(async (): Promise<EnterResult> => {
         inKeychain = true;
         return 'saved';
@@ -329,6 +329,33 @@ describe('Settings tab', () => {
 
     await tab.setControlValue('username', 'author');
     expect(tab.containerEl.textContent).toContain(hint);
+  });
+
+  it.each(['key', 'username'])('keeps asking when the %s changes during the check', async what => {
+    const { tab, plugin } = makeTab();
+    tab.display();
+    await tab.setControlValue('username', 'other');
+    plugin.keys.checkKey.mockImplementation(async () => {
+      if (what === 'key') plugin.keys.getKey.mockReturnValue('another-fake-key');
+      else await tab.setControlValue('username', 'third');
+      return 'posting';
+    });
+
+    await pressCheck(tab);
+
+    expect(tab.containerEl.textContent).toContain('The username was changed');
+  });
+
+  it('says that the key was not saved when the username changed during the check', async () => {
+    const { tab, plugin } = makeTab();
+    plugin.keys.enterKey.mockResolvedValue('usernameChanged');
+    tab.display();
+
+    await saveKey(tab);
+
+    expect(mockNotice.mock.calls).toEqual([
+      ['Not saved. The username was changed during the check. Select Save again.'],
+    ]);
   });
 
   it('does not ask for a check when the username is typed back or there is no key', async () => {
