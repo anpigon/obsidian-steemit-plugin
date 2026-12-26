@@ -17,6 +17,10 @@ vi.mock('obsidian', () => {
     setPlaceholder() {
       return this;
     }
+    setDisabled(disabled: boolean) {
+      this.inputEl.disabled = disabled;
+      return this;
+    }
     onChange(listener: (value: string) => void) {
       this.inputEl.addEventListener('input', () => listener(this.inputEl.value));
       return this;
@@ -356,6 +360,71 @@ describe('new post or update', () => {
       expect(callback).toHaveBeenCalledTimes(1);
     },
   );
+
+  describe('inputs', () => {
+    type Window = Awaited<ReturnType<typeof open>>;
+    const inputs = ['Community', 'Permlink', 'Title', 'Tags', 'Rewards'];
+    const locked = ({ modal }: Window) =>
+      inputs.filter(
+        name =>
+          modal.contentEl.querySelector<HTMLInputElement>(
+            `[data-name="${name}"] :is(input, select)`,
+          )?.disabled,
+      );
+    const slow = () => {
+      const answers: ((answer: Answer) => void)[] = [];
+      return { answers, lookUp: () => new Promise<Answer>(resolve => answers.push(resolve)) };
+    };
+
+    it.each<[string, Answer, Partial<SteemitPost>, string[]]>([
+      ['a new post', null, { category: '' }, []],
+      ['a new post with a fixed community', null, {}, ['Community']],
+      ['an update', onSteemit(), { category: '' }, ['Community', 'Rewards']],
+      ['a failed check', new Error('offline'), { category: '' }, []],
+    ])('are locked during the last check only: %s', async (_case, after, post, expected) => {
+      const { answers, lookUp } = slow();
+      const window = await open(lookUp, { post });
+      const before = post.category === '' ? [] : ['Community'];
+      expect(locked(window)).toEqual(before);
+      // Not the state after the last check, so that nothing is sent.
+      answers[0](onSteemit({ body: 'Before' }));
+      await settle();
+
+      window.button().click();
+      expect(locked(window)).toEqual(inputs);
+      answers[1](after);
+      await settle();
+      expect(window.callback).not.toHaveBeenCalled();
+      expect(locked(window)).toEqual(expected);
+    });
+
+    it('stay usable while the permlink is edited', async () => {
+      const window = await open(slow().lookUp, { post: { category: '' } });
+      window.type('q');
+      expect(locked(window)).toEqual([]);
+      await vi.advanceTimersByTimeAsync(400);
+      expect(window.findPost).toHaveBeenCalledTimes(2);
+      expect(locked(window)).toEqual([]);
+    });
+
+    it('are usable again when the post could not be handed over', async () => {
+      const window = await open(null, { post: { category: '' } });
+      window.callback.mockImplementationOnce(() => {
+        throw new Error('broken');
+      });
+      window.button().click();
+      await settle();
+      expect(locked(window)).toEqual([]);
+      expect(window.button().textContent).toBe('Publish');
+      expect(window.button().disabled).toBe(false);
+    });
+  });
+
+  it('does not stay on checking when the answer cannot be compared', async () => {
+    const { button, status } = await open(onSteemit({ title: undefined }));
+    expect(status().textContent).toContain('Could not check');
+    expect(button().disabled).toBe(false);
+  });
 
   it('sends once for a double click', async () => {
     const { modal, callback } = await open(null);

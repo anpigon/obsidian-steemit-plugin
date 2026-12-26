@@ -1,4 +1,11 @@
-import { ButtonComponent, DropdownComponent, Modal, Notice, Setting } from 'obsidian';
+import {
+  ButtonComponent,
+  DropdownComponent,
+  Modal,
+  Notice,
+  Setting,
+  TextComponent,
+} from 'obsidian';
 
 import SteemitPlugin from '../main';
 import { RewardType, SteemitPost, SteemitPostOptions } from '../types';
@@ -41,6 +48,7 @@ export class SubmitConfirmModal extends Modal {
   private lookupId = 0;
   private lookupTimer?: number;
   private statusEl?: HTMLElement;
+  private textInputs: TextComponent[] = [];
   private categoryDropdown?: DropdownComponent;
   private categoryLocked = false;
   private rewardSetting?: Setting;
@@ -111,32 +119,33 @@ export class SubmitConfirmModal extends Modal {
     return true;
   }
 
+  /** Never fails: whatever goes wrong, the user is told that the check did not work. */
   private async lookUp(post: SteemitPost): Promise<Target> {
-    let existing: SteemitContent | null;
     let timer: number | undefined;
     try {
-      existing = await Promise.race([
+      const existing = await Promise.race([
         this.client.findPost(post.permlink),
         new Promise<never>((_, reject) => {
           timer = window.setTimeout(() => reject(new Error('Lookup timed out.')), LOOKUP_TIMEOUT);
         }),
       ]);
+
+      const record = typeof this.record === 'string' ? this.record : undefined;
+      const recorded = isRecordOf(record, this.client.username, post.permlink);
+      if (!existing) return { kind: recorded ? 'missing' : 'new' };
+      if (existing.parent_author) return { kind: 'comment' };
+
+      // Nothing is lost when Steemit already has what is about to be sent.
+      const current = postRecord(existing);
+      const next = postRecord(this.client.createCommentOperation(post, existing));
+      const edited = recorded && current !== record && current !== next;
+      return { kind: 'update', existing, edited };
     } catch (error) {
       console.warn(error);
       return { kind: 'unknown' };
     } finally {
       window.clearTimeout(timer);
     }
-
-    const record = typeof this.record === 'string' ? this.record : undefined;
-    const recorded = isRecordOf(record, this.client.username, post.permlink);
-    if (!existing) return { kind: recorded ? 'missing' : 'new' };
-    if (existing.parent_author) return { kind: 'comment' };
-
-    // Nothing is lost when Steemit already has what is about to be sent.
-    const current = postRecord(existing);
-    const next = postRecord(this.client.createCommentOperation(post, existing));
-    return { kind: 'update', existing, edited: recorded && current !== record && current !== next };
   }
 
   /** Shows what the permlink stands for now. */
@@ -167,7 +176,7 @@ export class SubmitConfirmModal extends Modal {
     const id = ++this.lookupId;
     const post = { ...this.postData };
     const postOptions = { ...this.postOptions };
-    this.showTarget({ kind: 'checking' });
+    this.showTarget({ kind: 'checking' }, true);
     const target = await this.lookUp(post);
     if (id !== this.lookupId) return;
 
@@ -189,11 +198,13 @@ export class SubmitConfirmModal extends Modal {
       this.close();
     } catch (error) {
       console.error(error);
+      this.showTarget(target);
       new Notice('Error publishing post. Please check your settings.');
     }
   }
 
-  private showTarget(target: Target) {
+  /** `locked` is for the check before sending: what is sent has to be what the window shows. */
+  private showTarget(target: Target, locked = false) {
     this.target = target;
     this.showStatus(target);
 
@@ -210,6 +221,12 @@ export class SubmitConfirmModal extends Modal {
     this.submitButton
       ?.setButtonText(busy ? 'Checking...' : careful ? `${action} anyway` : action)
       .setDisabled(busy || target.kind === 'comment');
+
+    for (const input of this.textInputs) input.setDisabled(locked);
+    if (locked) {
+      this.rewardDropdown?.setDisabled(true);
+      this.categoryDropdown?.setDisabled(true);
+    }
 
     if (busy) return;
     this.rewardSetting
@@ -303,6 +320,7 @@ export class SubmitConfirmModal extends Modal {
       .setName('Permlink')
       .setClass('full-width')
       .addText(cb => {
+        this.textInputs.push(cb);
         cb.setValue(this.postData.permlink);
         cb.onChange(value => this.changePermlink(value));
       });
@@ -312,6 +330,7 @@ export class SubmitConfirmModal extends Modal {
       .setClass('no-border')
       .setClass('full-width')
       .addText(cb => {
+        this.textInputs.push(cb);
         cb.setValue(this.postData.title);
         cb.onChange(value => (this.postData.title = value));
       });
@@ -321,6 +340,7 @@ export class SubmitConfirmModal extends Modal {
       .setClass('no-border')
       .setClass('full-width')
       .addText(cb => {
+        this.textInputs.push(cb);
         cb.setValue(this.postData.tags)
           .setPlaceholder('tag1, tag2, tag3')
           .onChange(value => (this.postData.tags = value));

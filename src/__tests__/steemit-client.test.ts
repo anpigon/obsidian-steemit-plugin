@@ -67,6 +67,11 @@ describe('findPost', () => {
     ['nothing', {}],
     ['another post', { result: { ...existing, permlink: 'q' } }],
     ['an error', { error: { code: 1, message: 'busy' } }],
+    ['a post without a title', { result: { ...existing, title: undefined } }],
+    ['a post without a body', { result: { ...existing, body: null } }],
+    ['a post without metadata', { result: { ...existing, json_metadata: undefined } }],
+    ['a post with parsed metadata', { result: { ...existing, json_metadata: {} } }],
+    ['a post without a category', { result: { ...existing, category: undefined } }],
   ])('fails, instead of reporting no post, when the reply is %s', async (_case, reply) => {
     respond(reply);
     await expect(find()).rejects.toThrow();

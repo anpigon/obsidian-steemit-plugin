@@ -286,7 +286,12 @@ export class SteemitClient {
     const post = await this.getPost(this.username, permlink);
     // The API answers with empty fields, not an error, when there is no such post.
     if (post?.author === '') return null;
-    if (post?.author !== this.username || post.permlink !== permlink) {
+    const texts = [post?.title, post?.body, post?.json_metadata, post?.category] as unknown[];
+    if (
+      post?.author !== this.username ||
+      post.permlink !== permlink ||
+      !texts.every(text => typeof text === 'string')
+    ) {
       throw new Error('The reply of the Steem node could not be understood.');
     }
     return post;
