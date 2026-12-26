@@ -45,7 +45,7 @@ After publishing, the plugin saves a short fingerprint of the post in the note's
 
 ## The address of a post
 
-After publishing, the notice links to the post, and its address is saved as `url` in the note's properties. A `url` that is already there is never replaced, even when it points to another site. If it points to another Steemit post, a notice tells you.
+After publishing, the notice links to the post, and its address is saved as `url` in the note's properties. If you publish the note again under a new permlink, a `url` that points to its previous post changes to the new address. The plugin finds the previous post in `steemit-record`. Any other `url` stays as it is, for example the address of another site. If it points to another Steemit post, a notice tells you.
 
 **Open published post** opens the `url` of the note if it is a Steemit post, and otherwise the post with the note's `permlink` in the account from the settings.
 

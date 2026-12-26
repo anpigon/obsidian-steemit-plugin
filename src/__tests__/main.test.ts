@@ -157,7 +157,11 @@ describe('Publishing', () => {
 
   const notices = () => mockNotice.mock.calls.map(([text]) => text as string);
 
-  async function finish(frontMatter: Record<string, unknown> | Error, existing?: SteemitContent) {
+  async function finish(
+    frontMatter: Record<string, unknown> | Error,
+    existing?: SteemitContent,
+    published = note,
+  ) {
     const plugin = new (SteemitPlugin as unknown as new () => SteemitPlugin)();
     const processFrontMatter = async (_file: TFile, change: (value: object) => void) => {
       if (frontMatter instanceof Error) throw frontMatter;
@@ -171,8 +175,8 @@ describe('Publishing', () => {
     const options = { rewardType: RewardType.DEFAULT };
     mockNotice.mockClear();
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    await plugin.publishAndUpdate(client, note, options, {} as TFile, existing);
-    expect(publishPost.mock.calls).toEqual([[note, options, existing]]);
+    await plugin.publishAndUpdate(client, published, options, {} as TFile, existing);
+    expect(publishPost.mock.calls).toEqual([[published, options, existing]]);
     return client;
   }
 
@@ -200,6 +204,49 @@ describe('Publishing', () => {
     await finish(frontMatter);
     expect(frontMatter.url).toBe(url);
     expect(notices()).toHaveLength(count);
+  });
+
+  const hash = '0123456789abcdef';
+
+  it.each([
+    ['https://steemit.com/@tester/old', `tester/old#${hash}`],
+    ['https://steemit.com/kr/@tester/old', `tester/old#${hash}`],
+    ['https://steemit.com/@former/p', `former/p#${hash}`],
+  ])('moves the url %s along with the post', async (url, record) => {
+    const frontMatter: Record<string, unknown> = { url, 'steemit-record': record };
+    const client = await finish(frontMatter);
+    expect(frontMatter.url).toBe('https://steemit.com/@tester/p');
+    expect(frontMatter['steemit-record']).toBe(postRecord(client.createCommentOperation(note)));
+    expect(notices()).toEqual(['Post published successfully! Open post']);
+  });
+
+  it.each([
+    ['of another post', 'https://steemit.com/@tester/other', `tester/old#${hash}`, 2],
+    ['with a longer permlink', 'https://steemit.com/@tester/old-2', `tester/old#${hash}`, 2],
+    ['with a shorter permlink', 'https://steemit.com/@tester/old', `tester/old-2#${hash}`, 2],
+    ['of another account', 'https://steemit.com/@tester/old', `former/old#${hash}`, 2],
+    ['without a record', 'https://steemit.com/@tester/old', undefined, 2],
+    ['with a cut record', 'https://steemit.com/@tester/old', 'tester/old', 2],
+    ['with a wrong hash', 'https://steemit.com/@tester/old', 'tester/old#x', 2],
+    ['with a record that is a list', 'https://steemit.com/@tester/old', [`tester/old#${hash}`], 2],
+    ['of another site', 'https://example.com/@tester/old', `tester/old#${hash}`, 1],
+    ['that is a list', ['https://steemit.com/@tester/old'], `tester/old#${hash}`, 1],
+    ['that is a number', 5, `tester/old#${hash}`, 1],
+    ['of this post', 'https://steemit.com/kr/@tester/p', `tester/p#${hash}`, 1],
+  ])('keeps a url %s', async (_case, url, record, count) => {
+    const frontMatter = { url, 'steemit-record': record };
+    await finish(frontMatter);
+    expect(frontMatter.url).toEqual(url);
+    expect(notices()).toHaveLength(count);
+    if (count === 2) expect(notices()[1]).toContain('url property was kept');
+  });
+
+  it('leaves the url alone when the new address is not valid', async () => {
+    const url = 'https://steemit.com/@tester/old';
+    const frontMatter = { url, 'steemit-record': `tester/old#${hash}` };
+    await finish(frontMatter, undefined, { ...note, permlink: 'Not valid' });
+    expect(frontMatter.url).toBe(url);
+    expect(notices()).toHaveLength(1);
   });
 
   it('tells apart a post that was published from a note that was not updated', async () => {

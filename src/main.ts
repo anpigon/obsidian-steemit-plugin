@@ -2,7 +2,7 @@ import { FrontMatterCache, MarkdownView, Notice, Plugin, stringifyYaml, TFile } 
 
 import { describeCheck, KeyStore } from './helpers/key-store';
 import { Publisher } from './helpers/publisher';
-import { postRecord, SteemitClient, SteemitContent } from './helpers/steemit-client';
+import { postRecord, recordUrl, SteemitClient, SteemitContent } from './helpers/steemit-client';
 import {
   applyPostFrontMatter,
   parseSteemitUrl,
@@ -280,8 +280,9 @@ export default class SteemitPlugin extends Plugin {
     let savedUrl: unknown;
     await this.app.fileManager.processFrontMatter(file, (frontMatter: FrontMatterCache) => {
       applyPostFrontMatter(frontMatter, post);
+      const previousUrl = recordUrl(frontMatter['steemit-record']);
       frontMatter['steemit-record'] = record;
-      if (url) savedUrl = saveUrl(frontMatter, url);
+      if (url) savedUrl = saveUrl(frontMatter, url, previousUrl);
     });
     return savedUrl;
   }

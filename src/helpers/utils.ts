@@ -54,10 +54,18 @@ export function steemitPostUrl(url: unknown) {
   return target && postUrl(target.author, target.permlink);
 }
 
-/** Saves the address, unless the note has a `url` already. Returns the `url` of the note. */
-export function saveUrl(frontMatter: Record<string, unknown>, url: string) {
+/**
+ * Saves the address when the note has no `url`, or one that points to the post it was published as
+ * before. Returns the `url` of the note.
+ */
+export function saveUrl(
+  frontMatter: Record<string, unknown>,
+  url: string,
+  previousUrl: string | null,
+) {
   const current = frontMatter.url as string | string[] | null | undefined;
-  if (!current?.toString().trim()) frontMatter.url = url;
+  const isPrevious = previousUrl !== null && steemitPostUrl(current) === previousUrl;
+  if (!current?.toString().trim() || (isPrevious && previousUrl !== url)) frontMatter.url = url;
   return frontMatter.url;
 }
 

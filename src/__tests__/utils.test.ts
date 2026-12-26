@@ -199,17 +199,36 @@ describe('saveUrl', () => {
   it.each([[{}], [{ url: '' }], [{ url: ' ' }], [{ url: null }], [{ url: [] }]])(
     'fills in %j',
     frontMatter => {
-      expect(saveUrl(frontMatter, url)).toBe(url);
+      expect(saveUrl(frontMatter, url, null)).toBe(url);
       expect(frontMatter).toEqual({ url });
     },
   );
 
-  it.each(['https://example.com', 'https://steemit.com/@author/other', 5, ['a']])(
-    'keeps %j',
-    current => {
-      const frontMatter = { url: current };
-      expect(saveUrl(frontMatter, url)).toBe(current);
-      expect(frontMatter).toEqual({ url: current });
-    },
-  );
+  const previous = 'https://steemit.com/@author/old';
+
+  it.each([
+    previous,
+    'https://steemit.com/kr/@author/old',
+    ' http://www.steemit.com/@author/old#x ',
+  ])('replaces %j, which points to the previous post', current => {
+    const frontMatter = { url: current };
+    expect(saveUrl(frontMatter, url, previous)).toBe(url);
+    expect(frontMatter).toEqual({ url });
+  });
+
+  it.each([
+    ['another site', 'https://example.com/@author/old', previous],
+    ['another post', 'https://steemit.com/@author/other', previous],
+    ['a permlink that starts like the previous one', 'https://steemit.com/@author/old-2', previous],
+    ['a permlink that the previous one starts with', 'https://steemit.com/@author/ol', previous],
+    ['another account', 'https://steemit.com/@someone/old', previous],
+    ['a list', [previous], previous],
+    ['a number', 5, previous],
+    ['a post when no previous one is known', previous, null],
+    ['another form of the same address', 'https://steemit.com/kr/@author/my-post', url],
+  ])('keeps %s', (_case, current, previousUrl) => {
+    const frontMatter = { url: current };
+    expect(saveUrl(frontMatter, url, previousUrl)).toBe(current);
+    expect(frontMatter).toEqual({ url: current });
+  });
 });

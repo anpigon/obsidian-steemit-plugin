@@ -21,7 +21,7 @@ import {
   SignedTransaction,
   signTransaction,
 } from './steem-crypto';
-import { splitTags } from './utils';
+import { postUrl, splitTags } from './utils';
 
 export interface MyCommunity {
   name: string;
@@ -120,6 +120,12 @@ const recordAddress = (author: string, permlink: string) => `${author}/${permlin
 /** Whether a record describes the post at this address, and not another one. */
 export const isRecordOf = (record: string | undefined, author: string, permlink: string) =>
   !!record?.startsWith(recordAddress(author, permlink));
+
+/** Address of the post that a record describes, or null when it is not a record. */
+export function recordUrl(record: unknown) {
+  const match = typeof record === 'string' && /^([^/]+)\/([^/#]+)#[0-9a-f]{16}$/.exec(record);
+  return match ? postUrl(match[1], match[2]) : null;
+}
 
 /** Address and short hash of a post as it is on Steem, to notice later changes. */
 export function postRecord(
