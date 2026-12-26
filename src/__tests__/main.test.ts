@@ -126,6 +126,31 @@ describe('Import from URL', () => {
     expect(properties['steemit-record']).toBe(expected);
   });
 
+  it('writes the properties of the note, then those of the post, then its text', async () => {
+    const url = 'https://steemit.com/kr/@author/my-post';
+    const old = 'second/other#0123456789abcdef';
+    const { setValue } = await importFrom(url, post, 'author', [], old);
+    const properties = {
+      url,
+      'steemit-record': postRecord(post),
+      category: 'kr',
+      title: 'Title',
+      permlink: 'my-post',
+      tags: ['kr'],
+    };
+    expect(setValue).toHaveBeenCalledWith(`---\n${JSON.stringify(properties)}\n---\nImported body`);
+  });
+
+  it.each(['not JSON', 'null', '{"tags":{"a":1}}', '{"tags":5}'])(
+    'imports a post with the metadata %s',
+    async json_metadata => {
+      const url = 'https://steemit.com/@author/my-post';
+      const { setValue } = await importFrom(url, { ...post, json_metadata });
+      const [, yaml] = (setValue.mock.calls[0][0] as string).split('---\n');
+      expect(JSON.parse(yaml)).not.toHaveProperty('tags');
+    },
+  );
+
   it('leaves the note unchanged when the post does not exist', async () => {
     const { setValue } = await importFrom('https://steemit.com/@author/nothing', missingPost);
     expect(setValue).not.toHaveBeenCalled();
