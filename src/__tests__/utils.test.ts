@@ -2,6 +2,8 @@ import {
   applyPostFrontMatter,
   parseSteemitUrl,
   postUrl,
+  saveUrl,
+  steemitPostUrl,
   removeObsidianComments,
   stripFrontmatter,
 } from '../helpers/utils';
@@ -161,4 +163,53 @@ describe('postUrl', () => {
   ])('refuses %j and %j', (author, permlink) => {
     expect(postUrl(author, permlink)).toBeNull();
   });
+});
+
+describe('steemitPostUrl', () => {
+  it.each([
+    'https://steemit.com/@author/my-post',
+    ' http://www.steemit.com/kr/@author/my-post#comments ',
+    'https://STEEMIT.com/hive-1/@author/my-post?x=1',
+  ])('reads %j', url => {
+    expect(steemitPostUrl(url)).toBe('https://steemit.com/@author/my-post');
+  });
+
+  it.each([
+    'https://example.com/@author/my-post',
+    'https://steemit.com.example.com/@author/my-post',
+    'https://steemit.com@example.com/@author/my-post',
+    'https://example.com/https://steemit.com/@author/my-post',
+    'javascript:alert(1)//steemit.com/@author/my-post',
+    'https://steemit.com/@author',
+    'https://steemit.com/@author/%2e%2e',
+    'steemit.com/@author/my-post',
+    '',
+    undefined,
+    null,
+    1,
+    ['https://steemit.com/@author/my-post'],
+  ])('refuses %j', url => {
+    expect(steemitPostUrl(url)).toBeNull();
+  });
+});
+
+describe('saveUrl', () => {
+  const url = 'https://steemit.com/@author/my-post';
+
+  it.each([[{}], [{ url: '' }], [{ url: ' ' }], [{ url: null }], [{ url: [] }]])(
+    'fills in %j',
+    frontMatter => {
+      expect(saveUrl(frontMatter, url)).toBe(url);
+      expect(frontMatter).toEqual({ url });
+    },
+  );
+
+  it.each(['https://example.com', 'https://steemit.com/@author/other', 5, ['a']])(
+    'keeps %j',
+    current => {
+      const frontMatter = { url: current };
+      expect(saveUrl(frontMatter, url)).toBe(current);
+      expect(frontMatter).toEqual({ url: current });
+    },
+  );
 });

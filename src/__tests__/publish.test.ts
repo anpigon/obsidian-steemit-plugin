@@ -78,7 +78,7 @@ describe('Publisher.generate with Dataview and links', () => {
           getFirstLinkpathDest: () => linked,
         },
       },
-      settings: { username: 'tester' },
+      settings: { username: ' tester ' },
     };
     return new Publisher(plugin as unknown as SteemitPlugin).generate({ basename: 'n' } as TFile);
   }

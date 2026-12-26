@@ -46,6 +46,21 @@ export function postUrl(author: string, permlink: string) {
   return `https://steemit.com/@${author}/${permlink}`;
 }
 
+/** Address of the Steemit post that a `url` property points to, or null for anything else. */
+export function steemitPostUrl(url: unknown) {
+  if (typeof url !== 'string' || !/^https?:\/\/(www\.)?steemit\.com\//i.test(url.trim()))
+    return null;
+  const target = parseSteemitUrl(url);
+  return target && postUrl(target.author, target.permlink);
+}
+
+/** Saves the address, unless the note has a `url` already. Returns the `url` of the note. */
+export function saveUrl(frontMatter: Record<string, unknown>, url: string) {
+  const current = frontMatter.url as string | string[] | null | undefined;
+  if (!current?.toString().trim()) frontMatter.url = url;
+  return frontMatter.url;
+}
+
 export function applyPostFrontMatter(
   frontMatter: Record<string, unknown>,
   post: Pick<SteemitPost, 'category' | 'title' | 'permlink' | 'tags'>,

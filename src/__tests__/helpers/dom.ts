@@ -1,4 +1,4 @@
-/** The parts of Obsidian's additions to HTMLElement that the publish window uses. */
+/** The parts of Obsidian's additions to the DOM that the plugin uses. */
 interface ElementInfo {
   text?: string;
   cls?: string;
@@ -7,8 +7,15 @@ interface ElementInfo {
 }
 
 export function addObsidianDom() {
-  Object.assign(HTMLElement.prototype, {
-    createEl(this: HTMLElement, tag: string, info: ElementInfo = {}) {
+  Object.assign(globalThis, {
+    createFragment(build: (el: DocumentFragment) => void) {
+      const fragment = document.createDocumentFragment();
+      build(fragment);
+      return fragment;
+    },
+  });
+  Object.assign(Node.prototype, {
+    createEl(this: Node, tag: string, info: ElementInfo = {}) {
       const el = document.createElement(tag);
       if (info.text) el.textContent = info.text;
       if (info.cls) el.className = info.cls;
@@ -26,8 +33,8 @@ export function addObsidianDom() {
     empty(this: HTMLElement) {
       this.replaceChildren();
     },
-    appendText(this: HTMLElement, text: string) {
-      this.append(text);
+    appendText(this: Node, text: string) {
+      this.appendChild(document.createTextNode(text));
     },
     toggleClass(this: HTMLElement, name: string, on: boolean) {
       this.classList.toggle(name, on);

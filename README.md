@@ -8,6 +8,7 @@ Post directly to your Steemit from Obsidian.
 - Make sure your Steemit user has the ability to create posts
 - Select **Check key** on the plugin settings page to check that the stored key is a posting key of your username
 - Use the "Publish current note" command to upload the current page to your Steemit website
+- Use the "Open published post" command to open the post of the current note in your browser
 
 ## Account and network use
 
@@ -41,6 +42,12 @@ The publish window looks up the permlink and tells you what will happen. The che
 - **Publish anyway** or **Update anyway**: the window shows a warning. For example, the check failed, so it is not known whether the post exists, the post may include private text, or the post that was published from this note was not found. That post may have been removed, or published only moments ago, so publishing creates a new post or replaces it.
 
 After publishing, the plugin saves a short fingerprint of the post in the note's `steemit-record` property. If the post on Steemit was changed since then, for example on the website, the window warns you that those changes will be lost. Without the property there is no such warning. **Import from URL** renews it when you import your own post.
+
+## The address of a post
+
+After publishing, the notice links to the post, and its address is saved as `url` in the note's properties. A `url` that is already there is never replaced, even when it points to another site. If it points to another Steemit post, a notice tells you.
+
+**Open published post** opens the `url` of the note if it is a Steemit post, and otherwise the post with the note's `permlink` in the account from the settings.
 
 ## Plugin Options
 
