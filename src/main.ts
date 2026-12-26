@@ -246,18 +246,20 @@ export default class SteemitPlugin extends Plugin {
         throw new Error('Post not found. The note was not changed.');
       }
       const metadata = JSON.parse(res.json_metadata || '{}') as { tags?: string[] };
-      const newFrontmatter = stringifyYaml({
+      const properties: Record<string, unknown> = {
         ...frontmatter,
         category: res.category,
         title: res.title,
         permlink: res.permlink,
         tags: metadata.tags,
-        // The note now has the text on Steemit, so an older record would give a false warning.
-        ...(accountNames(this.settings).includes(res.author) && {
-          'steemit-record': postRecord(res),
-        }),
-      });
-      const content = `---\n${newFrontmatter}---\n${res.body}`;
+      };
+      // The note is now a copy of this post, so an older record would name the wrong post or account.
+      if (accountNames(this.settings).includes(res.author)) {
+        properties['steemit-record'] = postRecord(res);
+      } else {
+        delete properties['steemit-record'];
+      }
+      const content = `---\n${stringifyYaml(properties)}---\n${res.body}`;
 
       if (isEditing()) {
         assertUnchanged(view.editor.getValue());
@@ -342,17 +344,25 @@ export default class SteemitPlugin extends Plugin {
         throw new Error('The account settings changed. Run the command again.');
       }
 
-      const frontMatter = publisher.getFrontMatter(file);
+      const readNote = () => {
+        const frontMatter = publisher.getFrontMatter(file);
+        return {
+          record: frontMatter?.['steemit-record'] as unknown,
+          noteAccount: noteAccount(frontMatter, this.settings),
+        };
+      };
+      const note = readNote();
+      const opened = JSON.stringify(note);
       new SubmitConfirmModal(this, post, {
         account: start,
-        noteAccount: noteAccount(frontMatter, this.settings),
+        ...note,
+        isNoteCurrent: () => JSON.stringify(readNote()) === opened,
         first,
         connect: username => this.connect(username),
         onSubmit: (client, post, postOptions, existing) => {
           void this.publishAndUpdate(client, post, postOptions, file, existing);
         },
         warnings: publisher.warnings,
-        record: frontMatter?.['steemit-record'] as unknown,
       }).open();
     } catch (e) {
       new Notice(String(e));
@@ -406,7 +416,14 @@ export default class SteemitPlugin extends Plugin {
       }
     } catch (err) {
       console.warn(err);
-      new Notice("The post was published, but the note's properties could not be updated.");
+      const message = createFragment(el => {
+        el.appendText(
+          `The post was published as "${client.username}", but the note's properties could not be updated, so the note may still name another account. Check it before you publish the note again. `,
+        );
+        if (url) el.createEl('a', { text: 'Open post', href: url, attr: { target: '_blank' } });
+      });
+      // Stays until clicked, because the user has to correct the note.
+      new Notice(message, 0);
     }
   }
 

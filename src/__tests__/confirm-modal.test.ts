@@ -72,7 +72,14 @@ async function open(
   const modal = new SubmitConfirmModal(
     { settings } as unknown as SteemitPlugin,
     { ...note, ...post },
-    { account: 'tester', noteAccount: null, connect, onSubmit, ...options },
+    {
+      account: 'tester',
+      noteAccount: null,
+      isNoteCurrent: () => true,
+      connect,
+      onSubmit,
+      ...options,
+    },
   );
   modal.onOpen();
   await settle();
@@ -810,6 +817,24 @@ describe('the account', () => {
     button().click();
     await settle();
     expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends nothing after the note was changed, and keeps the window as it is', async () => {
+    let isCurrent = true;
+    const { change, button, onSubmit, connect, modal } = await open(null, {
+      names,
+      options: { isNoteCurrent: () => isCurrent },
+    });
+    change('Title', 'Typed');
+    button().click();
+    // During the last check.
+    isCurrent = false;
+    await settle();
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(mockNotice).toHaveBeenCalledWith(expect.stringContaining('run the command again'));
+    expect(connect).toHaveBeenCalledTimes(1);
+    expect(modal.postData.title).toBe('Typed');
+    expect(button().disabled).toBe(false);
   });
 
   it('offers the other accounts when the only one was replaced while the window was open', async () => {

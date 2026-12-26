@@ -22,9 +22,9 @@ vi.mock('obsidian', () => ({
   Setting: class {},
   MarkdownView: class {},
   Notice: class {
-    constructor(message: string | DocumentFragment) {
+    constructor(message: string | DocumentFragment, duration?: number) {
       if (typeof message === 'string') mockNotice(message);
-      else mockNotice(message.textContent, message);
+      else mockNotice(message.textContent, message, duration);
     }
   },
   stringifyYaml: (value: unknown) => `${JSON.stringify(value)}\n`,
@@ -62,6 +62,7 @@ async function importFrom(
   response: typeof post,
   username = 'tester',
   others: string[] = [],
+  record?: string,
 ) {
   const getPost = vi.spyOn(SteemitClient.prototype, 'getPost').mockResolvedValue(response);
   const original = `---\nurl: ${url}\n---\nMy note`;
@@ -73,7 +74,11 @@ async function importFrom(
   };
   const plugin = new (SteemitPlugin as unknown as new () => SteemitPlugin)();
   Object.assign(plugin, {
-    app: { metadataCache: { getFileCache: () => ({ frontmatter: { url } }) } },
+    app: {
+      metadataCache: {
+        getFileCache: () => ({ frontmatter: { url, ...(record && { 'steemit-record': record }) } }),
+      },
+    },
     settings: { username, accounts: others.map(name => ({ name })) },
   });
   await plugin.scrapSteemit(view as unknown as MarkdownView, view.file);
@@ -106,6 +111,19 @@ describe('Import from URL', () => {
     const { setValue } = await importFrom(url, post, username, others);
     const content = setValue.mock.calls[0][0] as string;
     expect(content.includes(postRecord(post))).toBe(expected);
+  });
+
+  it.each([
+    ['removes the old record for a post of someone else', ['second'], undefined],
+    ['replaces the old record for a post of a listed account', ['author'], postRecord(post)],
+  ])('%s', async (_case, others, expected) => {
+    const url = 'https://steemit.com/@author/my-post';
+    const old = 'second/other#0123456789abcdef';
+    const { setValue } = await importFrom(url, post, 'tester', others, old);
+    const [, yaml] = (setValue.mock.calls[0][0] as string).split('---\n');
+    const properties = JSON.parse(yaml) as Record<string, unknown>;
+    expect(properties).toMatchObject({ url, permlink: 'my-post' });
+    expect(properties['steemit-record']).toBe(expected);
   });
 
   it('leaves the note unchanged when the post does not exist', async () => {
@@ -225,6 +243,16 @@ describe('Publishing', () => {
       'Post published successfully! Open post',
       expect.stringContaining('properties could not be updated'),
     ]);
+    const [text, message, duration] = mockNotice.mock.calls[1] as [
+      string,
+      DocumentFragment,
+      number,
+    ];
+    expect(text).toContain('published as "tester"');
+    const link = message.querySelector('a');
+    expect(link?.getAttribute('href')).toBe('https://steemit.com/@tester/p');
+    // Until it is clicked.
+    expect(duration).toBe(0);
   });
 
   describe('one at a time per note', () => {

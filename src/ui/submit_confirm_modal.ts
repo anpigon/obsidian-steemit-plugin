@@ -42,6 +42,8 @@ export interface PublishOptions {
   account: string;
   /** The account that the note was published from, when that is known. */
   noteAccount: string | null;
+  /** Whether the note still has the record and the account that the window was opened with. */
+  isNoteCurrent: () => boolean;
   /** The connection of the first account, when it was made before the window opened. */
   first?: Connection;
   connect: (username: string) => Promise<Connection>;
@@ -340,7 +342,14 @@ export class SubmitConfirmModal extends Modal {
     const target = await this.lookUp(post);
     if (id !== this.lookupId) return;
 
-    // The settings can be synced while the window is open.
+    // The note and the settings can be synced while the window is open.
+    if (!this.options.isNoteCurrent()) {
+      this.showTarget(target);
+      new Notice(
+        'Nothing was sent, because the note was published or its account was changed while this window was open. Close the window and run the command again.',
+      );
+      return;
+    }
     if (!connection.isCurrent()) {
       new Notice(
         `Nothing was sent, because "${account}" or its key was changed in the settings. Please read the window again.`,

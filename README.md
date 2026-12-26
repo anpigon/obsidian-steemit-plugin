@@ -44,7 +44,7 @@ The publish window shows the account that will publish, and you can choose anoth
 2. Without a `steemit-record`, the account in `url`, if that is a post on Steemit with the note's `permlink` and the account is in your settings.
 3. Otherwise the default account.
 
-If the account of the note is not in your settings, or has no usable key on this device, the window says so and cannot publish until you choose another account. If you choose an account other than that of the note, the window warns you: this creates or changes a post of the chosen account, and the post of the other account stays as it is. Afterwards the note belongs to the account that published it. If the account is removed or its key changes while the window is open, nothing is sent.
+If the account of the note is not in your settings, or has no usable key on this device, the window says so and cannot publish until you choose another account. If you choose an account other than that of the note, the window warns you: this creates or changes a post of the chosen account, and the post of the other account stays as it is. Afterwards the note belongs to the account that published it. If the account is removed or its key changes while the window is open, nothing is sent. The same applies when the account or the `steemit-record` of the note changes, for example because the note was published on another device and synced. Then close the window and run the command again.
 
 A link to another note that has a `permlink` but no `url` points to the account of that note, or to the default account if that is unknown.
 
@@ -66,7 +66,7 @@ The window looks for a post of the account that it shows.
 - **Update**: you already have a post with this permlink. The window links to it, and its title, text and tags are replaced. The community or main tag and the rewards of the post stay as they are, and so does metadata that other apps have set, such as the thumbnail.
 - **Publish anyway** or **Update anyway**: the window shows a warning. For example, the note was published from another account, the check failed, so it is not known whether the post exists, the post may include private text, or the post that was published from this note was not found. That post may have been removed, or published only moments ago, so publishing creates a new post or replaces it.
 
-After publishing, the plugin saves a short fingerprint of the post in the note's `steemit-record` property. If the post on Steemit was changed since then, for example on the website, the window warns you that those changes will be lost. Without the property there is no such warning. **Import from URL** renews it when you import a post of one of your accounts.
+After publishing, the plugin saves a short fingerprint of the post in the note's `steemit-record` property. If the post on Steemit was changed since then, for example on the website, the window warns you that those changes will be lost. Without the property there is no such warning. **Import from URL** renews it when you import a post of one of your accounts, and removes it when you import a post of someone else. If the properties cannot be saved after publishing, a notice names the account that published and links to the post. It stays until you click it, so that you can correct the note.
 
 ## The address of a post
 

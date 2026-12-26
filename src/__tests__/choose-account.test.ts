@@ -336,6 +336,46 @@ describe('settings that change while the window is open', () => {
   });
 });
 
+describe('a note that changes while the window is open', () => {
+  const record = (author: string, end = 'f') => `${author}/p#0123456789abcde${end}`;
+  const url = 'https://steemit.com/@second/p';
+
+  it.each<[string, Record<string, unknown>, Record<string, unknown>]>([
+    ['was published from another account', {}, { 'steemit-record': record('second') }],
+    [
+      'moved to another account',
+      { 'steemit-record': record('tester') },
+      { 'steemit-record': record('second') },
+    ],
+    [
+      'was published again from the same account',
+      { 'steemit-record': record('tester') },
+      { 'steemit-record': record('tester', '0') },
+    ],
+    ['lost its record', { 'steemit-record': record('tester') }, { 'steemit-record': undefined }],
+    ['got the url of another account', {}, { url }],
+  ])('sends nothing when it %s', async (_case, before, after) => {
+    const frontMatter: Record<string, unknown> = { permlink: 'p', ...before };
+    const window = await setup({ frontMatter });
+    await window.open();
+    Object.assign(frontMatter, after);
+    const synced = { ...frontMatter };
+    await window.publish();
+    expect(window.broadcasts).toEqual([]);
+    expect(frontMatter).toEqual(synced);
+    expect(notices()).toEqual([expect.stringContaining('Close the window and run the command')]);
+  });
+
+  it('still publishes when only other properties changed', async () => {
+    const frontMatter = { permlink: 'p', 'steemit-record': record('second') };
+    const window = await setup({ frontMatter });
+    await window.open();
+    Object.assign(frontMatter, { aliases: ['x'] });
+    await window.publish();
+    expect(window.broadcasts.map(signedBy)).toEqual([['second', publicBytes(window.keys.second)]]);
+  });
+});
+
 describe('one account', () => {
   it('opens a window without a choice, and signs with the key from the Keychain', async () => {
     const { open, account, text, publish, broadcasts, keys } = await setup({ names: ['tester'] });
