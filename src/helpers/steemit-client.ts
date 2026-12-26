@@ -323,6 +323,7 @@ export class SteemitClient {
     return this.broadcastPost(commentOperation, existing ? RewardType.DEFAULT : rewardType);
   }
 
+  /** Exactly what is sent for a post. The preview shows it, too. */
   createCommentOperation(post: SteemitPost, existing?: SteemitContent): CommentOperation {
     const jsonMetadata: SteemitJsonMetadata = {
       // An edit replaces all metadata, so fields set by other apps are sent again.
@@ -333,7 +334,7 @@ export class SteemitClient {
       tags: this.createTags(post)?.map(wellFormed),
     };
 
-    return {
+    return wellFormedComment({
       parent_author: '', // Leave parent author empty
       // Main tag. The chain does not let an edit change it.
       parent_permlink:
@@ -347,7 +348,7 @@ export class SteemitClient {
       title: post.title, // Title
       body: this.appendDefaultFooter(post), // Body
       json_metadata: JSON.stringify(jsonMetadata), // Json Meta
-    };
+    });
   }
 
   createCommentOptions(data: CommentOperation, rewardType: RewardType): CommentOptionsOperation {

@@ -8,9 +8,10 @@ interface ElementInfo {
 
 export function addObsidianDom() {
   Object.assign(globalThis, {
-    createFragment(build: (el: DocumentFragment) => void) {
+    createDiv: () => document.createElement('div'),
+    createFragment(build?: (el: DocumentFragment) => void) {
       const fragment = document.createDocumentFragment();
-      build(fragment);
+      build?.(fragment);
       return fragment;
     },
   });

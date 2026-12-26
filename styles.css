@@ -55,3 +55,42 @@
   color: grey;
   opacity: 0.8;
 }
+.steem-plugin__preview {
+  --dialog-width: 800px;
+}
+.steem-plugin__facts,
+.steem-plugin__views {
+  margin-bottom: var(--size-4-4);
+  user-select: text;
+}
+.steem-plugin__facts p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.steem-plugin__views {
+  display: flex;
+  gap: var(--size-4-2);
+}
+.steem-plugin__views button[aria-pressed='true'] {
+  background-color: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+/* Nothing in the post can be placed outside of it. */
+.steem-plugin__post {
+  contain: content;
+  max-height: 40vh;
+  overflow: auto;
+  padding: var(--size-4-4);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  user-select: text;
+  overflow-wrap: anywhere;
+}
+pre.steem-plugin__post {
+  font-family: var(--font-monospace);
+  font-size: var(--font-smaller);
+  white-space: pre-wrap;
+}
+.steem-plugin__post img {
+  max-width: 100%;
+}

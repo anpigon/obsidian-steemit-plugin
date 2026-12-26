@@ -60,6 +60,14 @@ A device with an older version of the plugin (0.6.0 or earlier) knows only the d
 
 You can go back to one of these versions yourself. It uses the default account and its key once the old value has left `data.json` (see [Keys from older versions](#keys-from-older-versions)). Before that, it may ask you for the key again.
 
+## Preview
+
+**Preview** in the publish window shows the title, the tags, where the post goes, and its text as it will be sent, with the footer. Opening it sends nothing to Steem and uploads nothing.
+
+- **Source** is the exact text. An image that is not uploaded yet has no address, so the text shows `⟨address of photo.png⟩` in its place. The name of the file is not sent.
+- **Rendered** shows the post with Obsidian's renderer, with the images of your vault in place of those that are not uploaded yet. Steemit can show it differently. **Images from the web are loaded when you select Rendered**, as they are when you read the note, also those that were uploaded to steemitimages.com before.
+- Nothing in the post is run: queries and scripts of other plugins, diagrams and formulas are shown as plain text, and so are embedded notes and pages.
+
 ## Images
 
 Images that a note shows from the vault, such as `![[photo.png]]` or `![My cat](folder/photo.png)`, are uploaded when you publish, and the post gets their addresses. The note keeps its embeds. PNG, JPEG, GIF and WebP images are uploaded.
