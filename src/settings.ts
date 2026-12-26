@@ -1,7 +1,7 @@
 import { App, Notice, PluginSettingTab, requireApiVersion, Setting } from 'obsidian';
 import type { SettingDropdownControl, SettingTextControl } from 'obsidian';
 import SteemitPlugin from './main';
-import { EnterResult } from './helpers/key-store';
+import { describeCheck } from './helpers/key-store';
 import { RewardType, SteemitPluginSettings } from './types';
 
 export const DEFAULT_SETTINGS: SteemitPluginSettings = {
@@ -13,11 +13,10 @@ export const DEFAULT_SETTINGS: SteemitPluginSettings = {
   tags: '',
 };
 
-const KEY_RESULTS: Record<EnterResult, string> = {
+const KEY_RESULTS = {
   saved: "Saved in Obsidian's Keychain.",
   invalid: 'That is not a Steem private key. Enter the posting key, not the master password.',
-  unknown: 'Not saved: could not confirm the key. Check the username and your connection.',
-  'not-posting': 'Not saved: that is not a posting key.',
+  usernameChanged: 'Not saved. The username was changed during the check. Select Save again.',
 };
 
 type TextSettingKey = 'category' | 'username' | 'tags' | 'rewardType';
@@ -32,6 +31,10 @@ type SettingRow = { name: string; desc: string } & (
 );
 
 export class SteemitSettingTab extends PluginSettingTab {
+  private keySetting?: Setting;
+  /** The username before it was changed here, until the key is confirmed for the new one. */
+  private previousUsername?: string;
+
   constructor(
     app: App,
     private readonly plugin: SteemitPlugin,
@@ -41,7 +44,10 @@ export class SteemitSettingTab extends PluginSettingTab {
 
   async saveSettings(name: TextSettingKey, value: string) {
     if (this.plugin.settings && this.plugin.settings[name] !== value) {
+      if (name === 'username') this.previousUsername ??= this.plugin.settings.username;
       this.plugin.settings[name] = value as RewardType;
+      // Runs on every keystroke, so it only changes the text next to the button.
+      if (name === 'username') this.keySetting?.setDesc(this.keyDescription());
       try {
         await this.plugin.saveSettings();
       } catch (error) {
@@ -130,18 +136,30 @@ export class SteemitSettingTab extends PluginSettingTab {
     }
   }
 
+  private get username() {
+    return this.plugin.settings?.username.trim() ?? '';
+  }
+
   private keyDescription() {
+    const stored = this.plugin.keys.inKeychain() || this.plugin.settings?.password;
+    const changed =
+      this.previousUsername !== undefined && this.previousUsername.trim() !== this.username;
+    const hint =
+      stored && changed
+        ? ' The username was changed: select Check key to check the key again.'
+        : '';
     const status = this.plugin.keys.inKeychain()
       ? "Saved in Obsidian's Keychain."
       : this.plugin.settings?.password
         ? 'Stored in data.json, the old way.'
         : 'Not set.';
-    return `${status} Enter your private posting key and select Save. It is kept in Obsidian's Keychain, where other plugins in this vault can read it.`;
+    return `${status}${hint} Enter your private posting key and select Save. It is kept in Obsidian's Keychain, where other plugins in this vault can read it.`;
   }
 
   /** The stored key is never shown: the box is for entering a new one. */
   private renderKeySetting(setting: Setting) {
     let value = '';
+    this.keySetting = setting;
     setting
       // Read again here: the key can move to the Keychain after the definitions were read.
       .setDesc(this.keyDescription())
@@ -155,9 +173,17 @@ export class SteemitSettingTab extends PluginSettingTab {
         button.setButtonText('Save').onClick(async () => {
           button.setDisabled(true);
           try {
-            const result = await this.plugin.keys.enterKey(value);
-            new Notice(KEY_RESULTS[result]);
-            if (result === 'saved') this.refresh();
+            const { username } = this;
+            const result = await this.plugin.keys.enterKey(value, username);
+            if (result === 'saved' || result === 'invalid' || result === 'usernameChanged') {
+              new Notice(KEY_RESULTS[result]);
+            } else {
+              new Notice(`Not saved. ${describeCheck(result, username)}`);
+            }
+            if (result === 'saved') {
+              this.keyConfirmed(username);
+              this.refresh();
+            }
           } catch (error) {
             console.warn('Steemit: could not save the key.', error);
             new Notice('Could not save the key.');
@@ -165,7 +191,32 @@ export class SteemitSettingTab extends PluginSettingTab {
             button.setDisabled(false);
           }
         }),
+      )
+      .addButton(button =>
+        button.setButtonText('Check key').onClick(async () => {
+          button.setDisabled(true);
+          try {
+            const { username } = this;
+            const { keys } = this.plugin;
+            const key = keys.getKey();
+            const result = await keys.checkKey(username, key);
+            new Notice(describeCheck(result, username));
+            const unchanged = this.username === username && keys.getKey() === key;
+            if (result === 'posting' && unchanged) this.keyConfirmed(username);
+            this.keySetting?.setDesc(this.keyDescription());
+          } catch (error) {
+            console.warn('Steemit: could not check the key.', error);
+            new Notice('Could not check the key.');
+          } finally {
+            button.setDisabled(false);
+          }
+        }),
       );
+  }
+
+  private keyConfirmed(username: string) {
+    // The username may have been changed again during the check.
+    if (this.previousUsername !== undefined) this.previousUsername = username;
   }
 
   /** Shows the new key status. */

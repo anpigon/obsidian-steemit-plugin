@@ -1,7 +1,7 @@
 import { randomBytes } from 'crypto';
 
 import Encrypt from '../helpers/encrypt';
-import { Authorities, KeySettings, KeyStore, MESSAGES } from '../helpers/key-store';
+import { Authorities, KeySettings, KeyStore, MESSAGES, describeCheck } from '../helpers/key-store';
 import { parsePrivateKey, publicKeyFrom } from '../helpers/steem-crypto';
 import { randomWif } from './helpers/wif';
 
@@ -268,12 +268,28 @@ describe('the user enters a new key', () => {
     expect(d.secrets.get(NAME) === next.wif).toBe(true);
   });
 
+  it('does not store the key when the username changes during the check', async () => {
+    const { d, key: stored } = upgrading();
+    await d.boot();
+    const typed = newKey();
+    d.lookup.mockImplementation(() => {
+      d.settings.username = 'other';
+      return Promise.resolve(account({ posting: typed }));
+    });
+    await expect(d.store.enterKey(typed.wif, 'tester')).resolves.toBe('usernameChanged');
+    expect(d.store.getKey() === stored.wif).toBe(true);
+    expect([...d.secrets.values()].includes(typed.wif)).toBe(false);
+  });
+
   it('does not save a key whose type cannot be checked', async () => {
     const d = device({});
     d.lookup.mockRejectedValue(new Error('net::ERR'));
-    await expect(d.store.enterKey(newKey().wif)).resolves.toBe('unknown');
+    await expect(d.store.enterKey(newKey().wif)).resolves.toBe('offline');
     d.lookup.mockResolvedValue(account({}));
-    await expect(d.store.enterKey(newKey().wif)).resolves.toBe('unknown');
+    await expect(d.store.enterKey(newKey().wif)).resolves.toBe('noMatch');
+    d.lookup.mockResolvedValue(null);
+    await expect(d.store.enterKey(newKey().wif)).resolves.toBe('noAccount');
+    await expect(d.store.enterKey(newKey().wif, ' ')).resolves.toBe('noUsername');
     expect(d.secrets.size).toBe(0);
     expect(d.data.secretName).toBeUndefined();
   });
@@ -282,7 +298,7 @@ describe('the user enters a new key', () => {
     const d = device({});
     const key = newKey();
     d.lookup.mockResolvedValue(account({ [role]: key }));
-    await expect(d.store.enterKey(key.wif)).resolves.toBe('not-posting');
+    await expect(d.store.enterKey(key.wif)).resolves.toBe('notPosting');
     expect(d.secrets.size).toBe(0);
   });
 
@@ -290,7 +306,7 @@ describe('the user enters a new key', () => {
     const d = device({});
     const key = newKey();
     d.lookup.mockResolvedValue(account({ active: key, posting: key }));
-    await expect(d.store.enterKey(key.wif)).resolves.toBe('not-posting');
+    await expect(d.store.enterKey(key.wif)).resolves.toBe('notPosting');
   });
 
   it('rejects a master password without asking the server', async () => {
@@ -357,6 +373,155 @@ describe('a 0.4.x device writes the old value again', () => {
     expect(d.secrets.size).toBe(1);
     expect(d.store.getKey() === key.wif).toBe(true);
     expect(d.count(MESSAGES.differs)).toBe(2);
+  });
+});
+
+describe('checking a key', () => {
+  it.each(['owner', 'active', 'memo'] as const)('tells an %s key apart', async role => {
+    const d = device({});
+    const key = newKey();
+    d.lookup.mockResolvedValue(account({ [role]: key }));
+    await expect(d.store.checkKey('tester', key.wif)).resolves.toBe('notPosting');
+  });
+
+  it('gives every other result its own name, and changes nothing', async () => {
+    const { d, key, stored } = upgrading();
+    const check = (username = 'tester', wif: string | null = key.wif) =>
+      d.store.checkKey(username, wif);
+
+    await expect(check()).resolves.toBe('posting');
+    await expect(check('tester', newKey().wif)).resolves.toBe('noMatch');
+    d.lookup.mockResolvedValue(null);
+    await expect(check()).resolves.toBe('noAccount');
+    d.lookup.mockRejectedValue(new Error('net::ERR'));
+    await expect(check()).resolves.toBe('offline');
+    d.lookup.mockClear();
+    await expect(check(' ')).resolves.toBe('noUsername');
+    await expect(check('tester', null)).resolves.toBe('noKey');
+    expect(d.lookup).not.toHaveBeenCalled();
+
+    expect(d.data).toEqual({ username: 'tester', password: stored });
+    expect(d.secrets.size).toBe(0);
+  });
+
+  it('sends the given username only, without spaces around it', async () => {
+    const { d, key } = upgrading();
+    await d.store.checkKey(' other ', key.wif);
+    expect(d.lookup.mock.calls).toEqual([['other']]);
+  });
+
+  it('reuses a valid result only for the same username and key, and only for a while', async () => {
+    const { d, key } = upgrading();
+    const now = vi.spyOn(Date, 'now').mockReturnValue(0);
+    const check = (username: string, wif: string) => d.store.checkKey(username, wif, true);
+
+    await check('tester', key.wif);
+    now.mockReturnValue(9 * 60 * 1000);
+    await expect(check('tester', key.wif)).resolves.toBe('posting');
+    expect(d.lookup).toHaveBeenCalledTimes(1);
+
+    d.lookup.mockResolvedValue(account({}));
+    await expect(check('other', key.wif)).resolves.toBe('noMatch');
+    d.lookup.mockResolvedValue(account({ posting: key }));
+    await check('tester', key.wif);
+    await expect(check('tester', newKey().wif)).resolves.toBe('noMatch');
+
+    await check('tester', key.wif);
+    d.lookup.mockResolvedValue(account({}));
+    now.mockReturnValue(20 * 60 * 1000);
+    await expect(check('tester', key.wif)).resolves.toBe('noMatch');
+  });
+
+  it('asks again without `reuse`, and forgets a valid result that no longer holds', async () => {
+    const { d, key } = upgrading();
+    await d.store.checkKey('tester', key.wif);
+    d.lookup.mockResolvedValue(account({}));
+    await expect(d.store.checkKey('tester', key.wif)).resolves.toBe('noMatch');
+    await expect(d.store.checkKey('tester', key.wif, true)).resolves.toBe('noMatch');
+  });
+
+  it('does not reuse a failed lookup', async () => {
+    const { d, key } = upgrading();
+    d.lookup.mockRejectedValueOnce(new Error('net::ERR'));
+    await expect(d.store.checkKey('tester', key.wif, true)).resolves.toBe('offline');
+    await expect(d.store.checkKey('tester', key.wif, true)).resolves.toBe('posting');
+  });
+
+  it('stops waiting for a node that does not answer', async () => {
+    vi.useFakeTimers();
+    try {
+      const { d, key } = upgrading();
+      d.lookup.mockReturnValue(new Promise(() => undefined));
+      const result = d.store.checkKey('tester', key.wif);
+      await vi.advanceTimersByTimeAsync(10_000);
+      await expect(result).resolves.toBe('offline');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('ignores a valid answer that arrives after a newer check refused the key', async () => {
+    const { d, key } = upgrading();
+    let answer: (value: Authorities) => void = () => undefined;
+    d.lookup.mockReturnValueOnce(new Promise(resolve => (answer = resolve)));
+    const older = d.store.checkKey('tester', key.wif);
+    d.lookup.mockResolvedValue(account({}));
+    await expect(d.store.checkKey('tester', key.wif)).resolves.toBe('noMatch');
+    answer(account({ posting: key }));
+    await older;
+    await expect(d.store.checkKey('tester', key.wif, true)).resolves.toBe('noMatch');
+  });
+
+  it('ignores an answer that arrives after the time limit', async () => {
+    vi.useFakeTimers();
+    try {
+      const { d, key } = upgrading();
+      let answer: (value: Authorities) => void = () => undefined;
+      d.lookup.mockReturnValueOnce(new Promise(resolve => (answer = resolve)));
+      const late = d.store.checkKey('tester', key.wif);
+      await vi.advanceTimersByTimeAsync(10_000);
+      await expect(late).resolves.toBe('offline');
+      answer(account({ posting: key }));
+      await vi.advanceTimersByTimeAsync(0);
+      d.lookup.mockResolvedValue(account({}));
+      await expect(d.store.checkKey('tester', key.wif, true)).resolves.toBe('noMatch');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the answer of a newer check when an older one times out', async () => {
+    vi.useFakeTimers();
+    try {
+      const { d, key } = upgrading();
+      let answer: (value: Authorities) => void = () => undefined;
+      d.lookup.mockReturnValueOnce(new Promise(() => undefined));
+      const older = d.store.checkKey('tester', key.wif);
+      await vi.advanceTimersByTimeAsync(5_000);
+      d.lookup.mockReturnValueOnce(new Promise(resolve => (answer = resolve)));
+      const newer = d.store.checkKey('tester', key.wif);
+      await vi.advanceTimersByTimeAsync(5_000);
+      await expect(older).resolves.toBe('offline');
+      answer(account({ posting: key }));
+      await expect(newer).resolves.toBe('posting');
+      await d.store.checkKey('tester', key.wif, true);
+      expect(d.lookup).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('has a different text for each result', () => {
+    const results = [
+      'posting',
+      'notPosting',
+      'noMatch',
+      'noAccount',
+      'noUsername',
+      'offline',
+      'noKey',
+    ] as const;
+    expect(new Set(results.map(result => describeCheck(result, 'tester'))).size).toBe(7);
   });
 });
 

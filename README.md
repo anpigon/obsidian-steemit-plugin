@@ -6,12 +6,12 @@ Post directly to your Steemit from Obsidian.
 
 - From the plugin settings page, enter your username, then your private **posting** key and select **Save**
 - Make sure your Steemit user has the ability to create posts
-- Verify your settings are working from the plugin settings page
+- Select **Check key** on the plugin settings page to check that the stored key is a posting key of your username
 - Use the "Publish current note" command to upload the current page to your Steemit website
 
 ## Account and network use
 
-Publishing requires a Steemit account and its private posting key. Importing a post from a URL does not. The plugin connects to https://api.steemit.com (the Steemit API) to load the user's community list when the publish dialog opens, to publish the post (signed locally with the posting key, the key itself is not sent), to fetch a post when importing from a URL, and to read your account's public keys so that a key you enter (or one stored by an older version) can be checked to be your posting key (only the username is sent). No telemetry is collected. A footer linking to the plugin is appended to published posts.
+Publishing requires a Steemit account and its private posting key. Importing a post from a URL does not. The plugin connects to https://api.steemit.com (the Steemit API) to load the user's community list when the publish dialog opens, to publish the post (signed locally with the posting key, the key itself is not sent), to fetch a post when importing from a URL, and to read your account's public keys so that your posting key can be checked (only the username is sent). That check runs when you enter a key, when you select **Check key**, before the publish window opens, and when a key stored by an older version is moved. No telemetry is collected. A footer linking to the plugin is appended to published posts.
 
 ## Where your posting key is kept
 
@@ -21,6 +21,14 @@ The plugin needs Obsidian 1.11.4 or later. The key is kept in Obsidian's Keychai
 - Other plugins in the same vault can read it.
 - It is kept on this device. Add it on each device you publish from. To remove it, use Keychain in Obsidian's settings.
 - Only a posting key is accepted. Do not use your master password, active key or owner key.
+
+### Checking the key
+
+**Check key** in the settings compares the stored key with the current username and tells you what is wrong, if anything. Use it after you change the username or change your keys on Steemit.
+
+The key is also checked before the publish window opens. The window does not open when there is no such account, or when the key does not belong to the account or is not a posting key. When Steem cannot be reached, the plugin says that the key could not be checked, and you can still publish. A valid result is used again for up to 10 minutes, as long as the username and the key stay the same. The plugin never removes a key because of a check.
+
+### Keys from older versions
 
 If you used an older version, the key in `data.json` is checked and copied to the Keychain, and removed from `data.json` after Obsidian has been restarted and still returns it. Copies of the old `data.json` may remain in backups, sync history or git. If your vault was ever in a public repository or shared with someone, change your posting key. If you go back to an older version after the old value was removed, you have to enter the key again.
 
