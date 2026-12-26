@@ -104,53 +104,53 @@ function scanLine(line: string, inComment: boolean) {
   return { text, hidden, inComment, hideRest };
 }
 
-/** Removes the comments. `hidden` has the text of the comments, split by line. */
-export function stripObsidianComments(content: string) {
-  const lines = content.split(/(?<=\n)/);
-  let result = '';
-  const hidden: string[] = [];
-  let inComment = false;
+interface TextLine {
+  /** Whether something that this line opened, such as a comment, goes on in the next line. */
+  open: boolean;
+  /** Leaves out all lines after this one. */
+  stop?: boolean;
+}
+
+/** Goes through the lines of a note and tells code blocks apart from text. */
+function walkLines(
+  lines: string[],
+  onCode: (line: string) => void,
+  onText: (line: string, index: number, inList: boolean) => TextLine,
+) {
+  let open = false;
   let fence: Fence | null = null;
   let inList = false;
   let inIndentedCode = false;
   let afterBlank = true;
 
-  let hideRest = false;
-
   for (const [index, line] of lines.entries()) {
     const blank = !line.trim();
-    const startsInComment = inComment;
+    const startsOpen = open;
 
     if (fence && splitQuote(line).quoteDepth < fence.quoteDepth) fence = null;
 
     if (fence) {
-      result += line;
+      onCode(line);
       if (closesFence(line, fence)) fence = null;
-    } else if (!startsInComment && (fence = openFence(lines, index, inList))) {
-      result += line;
+    } else if (!startsOpen && (fence = openFence(lines, index, inList))) {
+      onCode(line);
       inIndentedCode = false;
       if (LIST_ITEM.test(line)) inList = true;
     } else if (
-      !startsInComment &&
+      !startsOpen &&
       !inList &&
       !blank &&
       INDENTED.test(line) &&
       (afterBlank || inIndentedCode)
     ) {
-      result += line;
+      onCode(line);
       inIndentedCode = true;
     } else {
-      const scanned = scanLine(line, inComment);
-      result += scanned.text;
-      hidden.push(...scanned.hidden);
-      inComment = scanned.inComment;
-      hideRest = scanned.hideRest;
-      if (hideRest) {
-        for (const rest of lines.slice(index + 1)) hidden.push(rest);
-        break;
-      }
+      const result = onText(line, index, inList);
+      open = result.open;
+      if (result.stop) return;
 
-      if (!startsInComment && !blank) {
+      if (!startsOpen && !blank) {
         inIndentedCode = false;
         if (LIST_ITEM.test(line)) inList = true;
         else if (afterBlank && /^\S/.test(line)) inList = false;
@@ -159,6 +159,139 @@ export function stripObsidianComments(content: string) {
 
     afterBlank = blank;
   }
+}
 
-  return { content: result, hidden, unclosed: inComment || hideRest };
+const splitLines = (content: string) => content.split(/(?<=\n)/);
+
+/** Removes the comments. `hidden` has the text of the comments, split by line. */
+export function stripObsidianComments(content: string) {
+  const lines = splitLines(content);
+  let result = '';
+  const hidden: string[] = [];
+  let unclosed = false;
+
+  walkLines(
+    lines,
+    line => (result += line),
+    (line, index) => {
+      const scanned = scanLine(line, unclosed);
+      result += scanned.text;
+      hidden.push(...scanned.hidden);
+      if (scanned.hideRest) {
+        for (const rest of lines.slice(index + 1)) hidden.push(rest);
+      }
+      unclosed = scanned.inComment || scanned.hideRest;
+      return { open: scanned.inComment, stop: scanned.hideRest };
+    },
+  );
+
+  return { content: result, hidden, unclosed };
+}
+
+export const CODE = '\0';
+export const ESCAPED = '\x01';
+
+const LIST_PREFIX = /^[ \t]*(?:[-*+]|\d+[.)])(?:[ \t]{1,4}(?=\S)|)/;
+const HEADING = /^ {0,3}#{1,6}\s/;
+
+/** Width of text that has only spaces, tabs and a list marker. */
+function columns(text: string) {
+  let width = 0;
+  for (const char of text) width += char === '\t' ? 4 - (width % 4) : 1;
+  return width;
+}
+
+const indentOf = (text: string) => columns(/^[ \t]*/.exec(text)?.[0] ?? '');
+
+/** The rest of the paragraph from this line on, which is as far as a code span can reach. */
+function paragraphFrom(lines: string[], index: number) {
+  const { quoteDepth } = splitQuote(lines[index]);
+  let end = index + 1;
+  while (end < lines.length) {
+    const next = splitQuote(lines[end]);
+    if (next.quoteDepth !== quoteDepth || !next.rest.trim()) break;
+    if (/^\s*\|/.test(next.rest) || LIST_ITEM.test(next.rest) || HEADING.test(next.rest)) break;
+    if (openFence(lines, end, false)) break;
+    end++;
+  }
+  return lines.slice(index, end).join('');
+}
+
+/**
+ * The same text, with each character of code replaced by `CODE`, and each escaped character by
+ * `ESCAPED`, so that markdown can be looked for in the rest. Positions and lines stay the same.
+ * Comments are not treated in a special way: remove them first.
+ */
+export function maskCode(content: string) {
+  const lines = splitLines(content);
+  let mask = '';
+  /** How many characters of the next line belong to a code span of this one. */
+  let spanLeft = 0;
+  let listIndent = 0;
+  let quoteBefore = 0;
+  // Whether indented code can start or go on here.
+  let codeCanFollow = true;
+
+  const fill = (text: string, char: string) => text.replace(/[^\r\n]/g, char);
+
+  walkLines(
+    lines,
+    line => {
+      mask += fill(line, CODE);
+      if (LIST_ITEM.test(line)) listIndent = columns(LIST_PREFIX.exec(line)?.[0] ?? '');
+      codeCanFollow = true;
+    },
+    (line, index, inList) => {
+      let position = Math.min(spanLeft, line.length);
+      spanLeft -= position;
+      mask += fill(line.slice(0, position), CODE);
+
+      const { quoteDepth, rest } = splitQuote(line);
+      if (position === 0 && rest.trim()) {
+        const indent = indentOf(rest);
+        const afterBreak = codeCanFollow || quoteDepth > quoteBefore;
+        // The comments above miss this code on purpose: code is where a comment would be published.
+        if (afterBreak && indent >= (inList ? listIndent : 0) + 4) {
+          mask += fill(line, CODE);
+          codeCanFollow = true;
+          return { open: false };
+        }
+        if (LIST_ITEM.test(rest)) {
+          const prefix = LIST_PREFIX.exec(rest)?.[0];
+          // A footnote has no marker, and its text is indented by four.
+          listIndent = prefix ? columns(prefix) : 4;
+        } else if (codeCanFollow) {
+          listIndent = Math.min(listIndent, indent);
+        }
+      }
+      codeCanFollow = !rest.trim() || HEADING.test(rest);
+      quoteBefore = quoteDepth;
+
+      let paragraph: string | undefined;
+      while (position < line.length) {
+        const char = line[position];
+        let end = position + 1;
+        if (char === '\\' && /[^\s|]/.test(line[end] ?? '')) {
+          end++;
+          mask += fill(line.slice(position, end), ESCAPED);
+        } else if (char === '`') {
+          while (line[end] === '`') end++;
+          paragraph ??= paragraphFrom(lines, index);
+          const spanEnd = findCodeSpanEnd(paragraph, end, end - position);
+          if (spanEnd !== null) {
+            end = Math.min(spanEnd, line.length);
+            spanLeft = spanEnd - end;
+          }
+          mask +=
+            spanEnd === null ? line.slice(position, end) : fill(line.slice(position, end), CODE);
+        } else {
+          mask += char;
+        }
+        position = end;
+      }
+      return { open: spanLeft > 0 };
+    },
+  );
+
+  return mask;
 }

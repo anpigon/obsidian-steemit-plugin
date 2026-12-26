@@ -1,0 +1,93 @@
+import { sha256 } from '@noble/hashes/sha2.js';
+import { bytesToHex } from '@noble/hashes/utils.js';
+import type { Vault } from 'obsidian';
+
+import { isImageUrl, uploadImage } from './image-host';
+import { ListedImage } from './images';
+import type { SteemitClient } from './steemit-client';
+
+/** Local storage: the addresses of uploaded images, by the hash of their content. */
+const IMAGE_URLS = 'steemit-image-urls';
+
+export const hashOf = (bytes: Uint8Array) => bytesToHex(sha256(bytes));
+
+/** Remembers what was uploaded from this device, so that no content is uploaded twice. */
+export class ImageUrls {
+  private readonly added = new Map<string, string>();
+
+  constructor(
+    private readonly local: {
+      load: (id: string) => unknown;
+      save: (id: string, value: unknown) => void;
+    },
+  ) {}
+
+  private stored() {
+    const urls = this.local.load(IMAGE_URLS);
+    return urls && typeof urls === 'object' ? (urls as Record<string, unknown>) : {};
+  }
+
+  get(hash: string): string | undefined {
+    const url = this.added.get(hash) ?? this.stored()[hash];
+    return isImageUrl(url) ? url : undefined;
+  }
+
+  add(hash: string, url: string) {
+    this.added.set(hash, url);
+    try {
+      this.local.save(IMAGE_URLS, { ...this.stored(), [hash]: url });
+    } catch (error) {
+      console.warn('Steemit: could not remember an uploaded image.', error);
+    }
+  }
+}
+
+/** Reads an image again, and fails unless it is still what the publish window listed. */
+async function readListed(vault: Vault, { path, hash }: ListedImage) {
+  const file = vault.getFileByPath(path);
+  if (!file) {
+    throw new Error(`"${path}" was removed or moved after the publish window was opened.`);
+  }
+  let bytes: Uint8Array;
+  try {
+    bytes = new Uint8Array(await vault.readBinary(file));
+  } catch (cause) {
+    throw new Error(`"${path}" could not be read.`, { cause });
+  }
+  if (hashOf(bytes) !== hash) {
+    throw new Error(`"${path}" was changed after the publish window was opened.`);
+  }
+  return bytes;
+}
+
+/** Uploads the images that have no address yet, one after another, and gives them their address. */
+export async function uploadImages(
+  images: ListedImage[],
+  client: SteemitClient,
+  vault: Vault,
+  urls: ImageUrls,
+  onProgress: (path: string, number: number, total: number) => void,
+) {
+  // All of them first, because an uploaded image stays public when a later one stops the post.
+  for (const image of images) {
+    await readListed(vault, image);
+    image.url ??= urls.get(image.hash);
+  }
+
+  const total = new Set(images.filter(({ url }) => !url).map(({ hash }) => hash)).size;
+  let number = 0;
+  for (const image of images) {
+    image.url ??= urls.get(image.hash);
+    if (image.url) continue;
+    const { path, extension, hash } = image;
+    onProgress(path, ++number, total);
+    const bytes = await readListed(vault, image);
+    const signature = client.signImage(bytes);
+    try {
+      image.url = await uploadImage(client.username, signature, bytes, extension);
+    } catch (cause) {
+      throw new Error(`"${path}" could not be uploaded. ${(cause as Error).message}`, { cause });
+    }
+    urls.add(hash, image.url);
+  }
+}

@@ -7,6 +7,8 @@ import {
   listedAccounts,
   withAccounts,
 } from './helpers/accounts';
+import { ImageUrls, uploadImages } from './helpers/image-upload';
+import { bodyWithImages } from './helpers/images';
 import { describeCheck, KeyStore } from './helpers/key-store';
 import { accountOf, noteAccount } from './helpers/note-account';
 import { Publisher } from './helpers/publisher';
@@ -34,6 +36,11 @@ export default class SteemitPlugin extends Plugin {
   private queue: Promise<unknown> = Promise.resolve();
   /** Changes that are already in memory but not yet in data.json. */
   private readonly unsaved = new Set<Partial<SteemitPluginSettings>>();
+
+  readonly imageUrls = new ImageUrls({
+    load: id => this.app.loadLocalStorage(id) as unknown,
+    save: (id, value) => this.app.saveLocalStorage(id, value),
+  });
 
   readonly keys = new KeyStore({
     settings: () => this.settings ?? DEFAULT_SETTINGS,
@@ -288,7 +295,7 @@ export default class SteemitPlugin extends Plugin {
     const client = new SteemitClient(username, key, undefined, () => {
       if (!isCurrent()) {
         throw new Error(
-          `Nothing was sent, because "${username}" or its key was changed in the settings.`,
+          `The post was not sent, because "${username}" or its key was changed in the settings.`,
         );
       }
     });
@@ -363,6 +370,7 @@ export default class SteemitPlugin extends Plugin {
           void this.publishAndUpdate(client, post, postOptions, file, existing);
         },
         warnings: publisher.warnings,
+        images: publisher.images,
       }).open();
     } catch (e) {
       new Notice(String(e));
@@ -386,6 +394,30 @@ export default class SteemitPlugin extends Plugin {
     }
   }
 
+  /** Uploads the images and returns the text of the post with their addresses. */
+  private async uploadImages(
+    client: SteemitClient,
+    { parts, listed, isCurrent }: NonNullable<SteemitPostOptions['images']>,
+  ) {
+    let progress: Notice | undefined;
+    const showProgress = (path: string, number: number, total: number) => {
+      progress ??= new Notice('', 0);
+      progress.setMessage(`Uploading image ${number} of ${total}: ${path}`);
+    };
+    try {
+      await uploadImages(listed, client, this.app.vault, this.imageUrls, showProgress);
+    } finally {
+      progress?.hide();
+    }
+    // The uploads can take minutes, in which the post can be edited or the note can be synced.
+    if (!(await isCurrent())) {
+      throw new Error(
+        'The post on Steemit or the properties of the note changed during the upload, or could not be checked again. Run the command again.',
+      );
+    }
+    return bodyWithImages(parts);
+  }
+
   private async sendAndSave(
     client: SteemitClient,
     post: SteemitPost,
@@ -394,6 +426,24 @@ export default class SteemitPlugin extends Plugin {
     existing?: SteemitContent,
   ) {
     const url = postUrl(client.username, post.permlink);
+    const { images } = postOptions;
+    /** Tells which images stay public although there is no post. */
+    const publicImages = () => {
+      const paths = images?.listed.filter(image => image.url).map(({ path }) => `"${path}"`);
+      return paths?.length ? ` These images are already public: ${paths.join(', ')}.` : '';
+    };
+    if (images) {
+      try {
+        post = { ...post, body: await this.uploadImages(client, images) };
+      } catch (err) {
+        console.warn(err);
+        const reason = err instanceof Error ? err.message : String(err);
+        // Stays until clicked, because it tells what is public now.
+        new Notice(`The post was not published. ${reason}${publicImages()}`, 0);
+        return;
+      }
+    }
+
     try {
       await client.publishPost(post, postOptions, existing);
       const message = createFragment(el => {
@@ -403,7 +453,7 @@ export default class SteemitPlugin extends Plugin {
       new Notice(message, 10 * 1000);
     } catch (err) {
       console.warn(err);
-      new Notice(String(err));
+      new Notice(String(err) + publicImages(), publicImages() ? 0 : undefined);
       return;
     }
 

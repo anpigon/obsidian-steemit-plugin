@@ -322,7 +322,7 @@ describe('settings that change while the window is open', () => {
       window.node.beforeProps = async () => void (await change(window));
       await window.publish();
       expect(window.broadcasts).toEqual([]);
-      expect(notices()).toContainEqual(expect.stringContaining('Nothing was sent'));
+      expect(notices()).toContainEqual(expect.stringContaining('The post was not sent'));
       expect(window.frontMatter).toEqual({});
     },
   );

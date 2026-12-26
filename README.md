@@ -13,7 +13,11 @@ Post directly to your Steemit from Obsidian.
 
 ## Account and network use
 
-Publishing requires a Steemit account and its private posting key. Importing a post from a URL does not. The plugin connects to https://api.steemit.com (the Steemit API) to load the community list of the account in the publish window, to look up whether that account already has a post with the permlink in that window (only the username and the permlink are sent), to publish the post (signed locally with the posting key, the key itself is not sent), to fetch a post when importing from a URL, and to read an account's public keys so that its posting key can be checked (only the username is sent). That check runs when you enter a key, when you select **Check key**, before the publish window opens, when you choose an account in it, when a key stored by an older version is moved, and when the Keychain has a secret that may hold the key of an account without one, which is looked for when Obsidian starts, when you add an account and before you publish from it. An account that is not in your settings is not looked up in the publish window. No telemetry is collected. A footer linking to the plugin is appended to published posts.
+Publishing requires a Steemit account and its private posting key. Importing a post from a URL does not. The plugin connects to https://api.steemit.com (the Steemit API) to load the community list of the account in the publish window, to look up whether that account already has a post with the permlink in that window (only the username and the permlink are sent), to publish the post (signed locally with the posting key, the key itself is not sent), to fetch a post when importing from a URL, and to read an account's public keys so that its posting key can be checked (only the username is sent). That check runs when you enter a key, when you select **Check key**, before the publish window opens, when you choose an account in it, when a key stored by an older version is moved, and when the Keychain has a secret that may hold the key of an account without one, which is looked for when Obsidian starts, when you add an account and before you publish from it. An account that is not in your settings is not looked up in the publish window.
+
+If the note shows images from your vault, the plugin also connects to https://steemitimages.com (the image host of Steemit) when you publish. It sends the images that the publish window lists, your username and a signature made with the posting key, but not the key itself. Nothing is sent there before you press the button, or when you turn off **Upload images**. See [Images](#images).
+
+No telemetry is collected. A footer linking to the plugin is appended to published posts.
 
 ## Where your posting key is kept
 
@@ -55,6 +59,21 @@ Removing an account does not delete its key, because the plugin cannot delete a 
 A device with an older version of the plugin (0.6.0 or earlier) knows only the default account. If you change the username there, that username becomes the default account on your other devices too. The other accounts and all keys are kept. If such a device saves its settings before it has received a removal, the removed account can come back in the list. Remove it again; that is enough.
 
 You can go back to one of these versions yourself. It uses the default account and its key once the old value has left `data.json` (see [Keys from older versions](#keys-from-older-versions)). Before that, it may ask you for the key again.
+
+## Images
+
+Images that a note shows from the vault, such as `![[photo.png]]` or `![My cat](folder/photo.png)`, are uploaded when you publish, and the post gets their addresses. The note keeps its embeds. PNG, JPEG, GIF and WebP files are uploaded.
+
+**Uploaded images are public, and it may not be possible to remove them**, also when the post is not published in the end. A photo can hold hidden data, such as the place where it was taken. The plugin uploads the file as it is and does not remove such data.
+
+- The publish window lists each image that will be uploaded, and nothing is uploaded before you press the button. Images that a Dataview query shows are listed too. Images inside comments and code are left alone.
+- Turn off **Upload images** in that window to publish without uploading. The post then has the text of the embeds, and the images do not show.
+- Images of other types, such as SVG, and images that cannot be found are listed as not uploaded.
+- The name of the file is not sent. The alt text is the one in the note, as in `![[photo.png|My cat]]`. A size, such as `300`, is left out.
+- If an image cannot be uploaded, the post is not published. A notice names the image and the reason, and tells which images are already public. The same applies when an image, the note's account or its key changes in the meantime.
+- The plugin remembers the address of each uploaded image on this device, by its content. When you publish the note again, only new and changed images are uploaded.
+
+Images written as HTML or as a reference, such as `![My cat][cat]`, are not uploaded or listed.
 
 ## Updating a post
 

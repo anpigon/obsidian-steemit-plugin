@@ -5,12 +5,14 @@ import {
   Notice,
   Setting,
   TextComponent,
+  ToggleComponent,
 } from 'obsidian';
 
 import SteemitPlugin from '../main';
 import { RewardType, SteemitPost, SteemitPostOptions } from '../types';
 import { accountNames } from '../helpers/accounts';
 import { RewardTypeOptions } from '../helpers/constants';
+import { bodyWithImages, PostImages } from '../helpers/images';
 import {
   isRecordOf,
   MyCommunity,
@@ -54,6 +56,7 @@ export interface PublishOptions {
     existing?: SteemitContent,
   ) => void;
   warnings?: string[];
+  images?: PostImages;
   /** The note's property, which the user can change to anything. */
   record?: unknown;
 }
@@ -112,7 +115,12 @@ export class SubmitConfirmModal extends Modal {
   private readonly noteCategory: string;
   private rewardSetting?: Setting;
   private rewardDropdown?: DropdownComponent;
+  private imagesToggle?: ToggleComponent;
+  private imagesEl?: HTMLElement;
   private submitButton?: ButtonComponent;
+
+  /** Whether the user wants the images of the note to be uploaded. */
+  private withImages = true;
 
   private postOptions: SteemitPostOptions = {
     rewardType: RewardType.DEFAULT,
@@ -271,6 +279,20 @@ export class SubmitConfirmModal extends Modal {
     return true;
   }
 
+  /** The images to upload, or undefined when nothing is uploaded. */
+  private get images() {
+    const { images } = this.options;
+    return this.withImages && images?.listed.length ? images : undefined;
+  }
+
+  /**
+   * The post as it would be sent, to compare it with the one on Steemit. An image that is not
+   * uploaded yet has no address, but then the text is a new one anyway.
+   */
+  private withKnownImages(post: SteemitPost): SteemitPost {
+    return this.images ? { ...post, body: bodyWithImages(this.images.parts) } : post;
+  }
+
   /** Never fails: whatever goes wrong, the user is told that the check did not work. */
   private async lookUp(post: SteemitPost): Promise<Target> {
     const { account, reader } = this;
@@ -335,7 +357,7 @@ export class SubmitConfirmModal extends Modal {
     this.showTarget({ account, kind: 'checking' });
     const target: Target =
       this.postData.permlink && !this.isBlocked
-        ? await this.lookUp({ ...this.postData })
+        ? await this.lookUp(this.withKnownImages({ ...this.postData }))
         : { account, kind: 'new' };
     if (id === this.lookupId) this.showTarget(target);
   }
@@ -358,8 +380,10 @@ export class SubmitConfirmModal extends Modal {
     const id = ++this.lookupId;
     const post = { ...this.postData };
     const postOptions = { ...this.postOptions };
+    const { images } = this;
     this.showTarget({ account, kind: 'checking' }, true);
-    const target = await this.lookUp(post);
+    const compared = this.withKnownImages(post);
+    const target = await this.lookUp(compared);
     if (id !== this.lookupId) return;
 
     // The note and the settings can be synced while the window is open.
@@ -386,6 +410,11 @@ export class SubmitConfirmModal extends Modal {
 
     try {
       post.category = this.fixedCategory(target) ?? post.category;
+      if (images) {
+        const isCurrent = async () =>
+          sameTarget(target, await this.lookUp(compared)) && this.options.isNoteCurrent();
+        postOptions.images = { ...images, isCurrent };
+      }
       if (target.kind === 'update') {
         this.options.onSubmit(connection.client, post, postOptions, target.existing);
       } else {
@@ -430,6 +459,7 @@ export class SubmitConfirmModal extends Modal {
 
     for (const input of this.textInputs) input.setDisabled(locked);
     this.accountDropdown?.setDisabled(locked);
+    this.imagesToggle?.setDisabled(locked);
     if (locked) {
       this.rewardDropdown?.setDisabled(true);
       this.categoryDropdown?.setDisabled(true);
@@ -508,6 +538,55 @@ export class SubmitConfirmModal extends Modal {
     for (const text of texts) list.createEl('li', { text });
   }
 
+  private createImages(contentEl: HTMLElement, { listed, skipped }: PostImages) {
+    if (listed.length) {
+      new Setting(contentEl).setName('Upload images').addToggle(cb => {
+        this.imagesToggle = cb;
+        cb.setValue(this.withImages);
+        cb.onChange(value => {
+          if (this.locked) return;
+          this.withImages = value;
+          this.showImages(listed);
+          // The text to compare with the post on Steemit is another one now.
+          void this.refreshTarget();
+        });
+      });
+      this.imagesEl = contentEl.createDiv({ cls: 'steem-plugin__images' });
+      this.showImages(listed);
+    }
+    if (skipped.length) {
+      const el = contentEl.createDiv({ cls: 'steem-plugin__images' });
+      el.createEl('p', { text: 'These images are not uploaded, so the post will not show them:' });
+      const list = el.createEl('ul');
+      for (const { path, reason } of skipped) list.createEl('li', { text: `${path} (${reason})` });
+    }
+  }
+
+  private showImages(listed: PostImages['listed']) {
+    const el = this.imagesEl;
+    if (!el) return;
+    el.empty();
+    if (!this.withImages) {
+      el.createEl('p', {
+        text: 'Nothing is uploaded. The post will not show the images of this note.',
+      });
+      return;
+    }
+    const isNew = listed.some(({ url }) => !url);
+    el.createEl('p', {
+      text: isNew
+        ? 'These images are uploaded to steemitimages.com when you publish:'
+        : 'These images were uploaded before, so they are not uploaded again:',
+    });
+    const list = el.createEl('ul');
+    for (const { path, url } of listed) {
+      list.createEl('li', { text: isNew && url ? `${path} (uploaded before)` : path });
+    }
+    el.createEl('p', {
+      text: 'Uploaded images are public, and it may not be possible to remove them. A photo can hold hidden data, such as the place where it was taken.',
+    });
+  }
+
   private createUI(contentEl: HTMLElement) {
     const { warnings } = this.options;
     if (warnings?.length) this.createWarning(contentEl, warnings);
@@ -564,6 +643,8 @@ export class SubmitConfirmModal extends Modal {
       cb.setValue(this.postOptions.rewardType);
       cb.onChange(value => (this.postOptions.rewardType = value as RewardType));
     });
+
+    if (this.options.images) this.createImages(contentEl, this.options.images);
 
     this.statusEl = contentEl.createDiv({
       cls: 'steem-plugin__status',

@@ -1,0 +1,108 @@
+import { CODE, maskCode } from './comments';
+
+/** An image of the vault that a note shows, as it was when the publish window opened. */
+export interface ListedImage {
+  path: string;
+  extension: string;
+  /** SHA-256 of the content in hex. */
+  hash: string;
+  /** Address of this content, once it has been uploaded. */
+  url?: string;
+}
+
+export interface SkippedImage {
+  path: string;
+  reason: string;
+}
+
+/** The text of a post, cut at the images that can be uploaded. */
+export type BodyPart = string | { alt: string; image: ListedImage };
+
+export interface PostImages {
+  parts: BodyPart[];
+  /** Each path once, in the order of the note. */
+  listed: ListedImage[];
+  skipped: SkippedImage[];
+}
+
+export interface ImageEmbed {
+  start: number;
+  end: number;
+  /** What the note says, without a heading or size. */
+  path: string;
+  alt: string;
+}
+
+export const IMAGE_TYPES: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+};
+const OTHER_IMAGES = /^(?:svg|bmp|avif|apng|tiff?|heic|heif|ico|jfif)$/;
+
+export const isImage = (extension: string) =>
+  Object.hasOwn(IMAGE_TYPES, extension) || OTHER_IMAGES.test(extension);
+
+export const extensionOf = (path: string) => /\.([^./]+)$/.exec(path)?.[1].toLowerCase() ?? '';
+
+const WIKI = String.raw`!\[\[(?<target>[^\n[\]|]+)(?:\|(?<label>[^\n]*?))?\]\]`;
+const ALT = String.raw`(?<alt>(?:[^\n[\]]|\[[^\n[\]]*\])*)`;
+const DESTINATION = String.raw`(?<destination><[^<>\n]*>|(?:[^\s()<]|\([^\s()]*\))+)`;
+const TITLE = String.raw`(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?`;
+const EMBED = String.raw`${WIKI}|!\[${ALT}\]\([ \t]*${DESTINATION}${TITLE}[ \t]*\)`;
+
+/** Without a size, such as `300` or `300x200`, which Obsidian reads from the end of the alt text. */
+const withoutSize = (alt: string) => alt.replace(/(?:^|\\?\|)\s*\d+(?:x\d+)?\s*$/, '').trim();
+
+function decodePath(path: string) {
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return path;
+  }
+}
+
+/** Finds the embeds in a text without comments. They can be of any file, and code has none. */
+export function findEmbeds(text: string): ImageEmbed[] {
+  const embeds: ImageEmbed[] = [];
+  for (const match of maskCode(text).matchAll(new RegExp(EMBED, 'g'))) {
+    const start = match.index;
+    const end = start + match[0].length;
+    const { target, alt, destination } = match.groups as Record<string, string | undefined>;
+    if ((target === undefined ? destination : match[0])?.includes(CODE)) continue;
+
+    // The mask has the same length as the text.
+    if (target !== undefined) {
+      const [path, ...label] = text.slice(start + 3, end - 2).split('|');
+      embeds.push({
+        start,
+        end,
+        // In a table the pipe is written as `\|`.
+        path: path.replace(/\\$/, '').split('#')[0].trim(),
+        // This was plain text, but becomes markdown.
+        alt: withoutSize(label.join('|')).replace(/\\(?!\|)|[[\]]/g, '\\$&'),
+      });
+    } else if (alt !== undefined && destination) {
+      const altEnd = start + 2 + alt.length;
+      const from = match[0].indexOf(destination, alt.length + 4) + start;
+      const written = text.slice(from, from + destination.length).replace(/^<|>$/g, '');
+      if (/^(?:https?:|data:|\/\/)/i.test(written)) continue;
+      const path = written.split('#')[0].replace(/\\([!-/:-@[-`{-~])/g, '$1');
+      embeds.push({
+        start,
+        end,
+        path: decodePath(path),
+        alt: withoutSize(text.slice(start + 2, altEnd)),
+      });
+    }
+  }
+  return embeds;
+}
+
+/** The text of the post with the addresses of the images, as far as they are known. */
+export const bodyWithImages = (parts: BodyPart[]) =>
+  parts
+    .map(part => (typeof part === 'string' ? part : `![${part.alt}](${part.image.url ?? ''})`))
+    .join('');

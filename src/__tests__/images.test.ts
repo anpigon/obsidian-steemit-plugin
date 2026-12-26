@@ -1,0 +1,97 @@
+import { CODE, ESCAPED, maskCode } from '../helpers/comments';
+import { bodyWithImages, findEmbeds } from '../helpers/images';
+
+const found = (text: string) => findEmbeds(text).map(({ path, alt }) => [path, alt]);
+
+describe('finding embeds', () => {
+  it.each([
+    ['![[photo.png]]', 'photo.png', ''],
+    ['![[photo.png|300]]', 'photo.png', ''],
+    ['![[photo.png|300x200]]', 'photo.png', ''],
+    ['![[photo.png|My cat]]', 'photo.png', 'My cat'],
+    ['![[photo.png|My cat|300]]', 'photo.png', 'My cat'],
+    ['![[photo.png|a|b]]', 'photo.png', 'a|b'],
+    ['![[photo.png|a [b\\c]]', 'photo.png', 'a \\[b\\\\c'],
+    ['![[photo.png#center|My cat]]', 'photo.png', 'My cat'],
+    ['![[some folder/내 사진.png|고양이]]', 'some folder/내 사진.png', '고양이'],
+    ['| ![[photo.png\\|300]] | x |', 'photo.png', ''],
+    ['| ![[photo.png\\|My cat\\|300]] | x |', 'photo.png', 'My cat'],
+    ['| ![[photo.png\\|a\\|b]] | x |', 'photo.png', 'a\\|b'],
+    ['![](photo.png)', 'photo.png', ''],
+    ['![300](photo.png)', 'photo.png', ''],
+    ['![My cat](path/in/vault.png)', 'path/in/vault.png', 'My cat'],
+    ['![My cat|300](photo.png)', 'photo.png', 'My cat'],
+    ['![My cat](photo.png "A title")', 'photo.png', 'My cat'],
+    ['![a [b] \\] c](photo.png)', 'photo.png', 'a [b] \\] c'],
+    ['![a `]` b](photo.png)', 'photo.png', 'a `]` b'],
+    ['![x](my%20photo%20%28%EA%B0%80%29.png)', 'my photo (가).png', 'x'],
+    ['![x](<my folder/my photo.png>)', 'my folder/my photo.png', 'x'],
+    ['![x](photo(1).png)', 'photo(1).png', 'x'],
+    ['![x](photo\\(1.png)', 'photo(1.png', 'x'],
+    ['![x](100%.png)', '100%.png', 'x'],
+    ['[![[photo.png]]](https://example.com)', 'photo.png', ''],
+    ['> ![[photo.png]]', 'photo.png', ''],
+    ['- a\n\n    ![[photo.png]]', 'photo.png', ''],
+    ['- a\n\t- b\n\n\t\t![[photo.png]]', 'photo.png', ''],
+    ['[^1]: a\n\n    ![[photo.png]]', 'photo.png', ''],
+    ['text\n    ![[photo.png]]', 'photo.png', ''],
+    ['a ` b\n\n![[photo.png]] ` c', 'photo.png', ''],
+    ['| ` |\n| ![[photo.png]] |\n| ` |', 'photo.png', ''],
+    ['`code` ![[photo.png]] `code`', 'photo.png', ''],
+    ['```\ncode\n```\n![[photo.png]]', 'photo.png', ''],
+  ])('reads %j', (text, path, alt) => {
+    expect(found(text)).toEqual([[path, alt]]);
+  });
+
+  it.each([
+    '![x](https://example.com/a.png)',
+    '![x](HTTP://example.com/a.png)',
+    '![x](//example.com/a.png)',
+    '![x](data:image/png;base64,AAAA)',
+    '[[photo.png]]',
+    '[x](photo.png)',
+    '\\![[photo.png]]',
+    '!\\[x](photo.png)',
+    '`![[photo.png]]`',
+    '``a ` ![x](photo.png)``',
+    'a `b\n![[photo.png]]\nc` d',
+    '![a `](photo.png)` b',
+    '```\n![[photo.png]]\n```',
+    '~~~md\n![x](photo.png)\n~~~',
+    '> ```\n> ![[photo.png]]\n> ```',
+    '- a\n  ```\n  ![[photo.png]]\n  ```',
+    '```\n![[photo.png]]',
+    'a\n\n    ![[photo.png]]\n\n    ![[photo.png]]',
+    'a\n\n\t![[photo.png]]',
+    '# a\n    ![[photo.png]]',
+    '- a\n\n      ![[photo.png]]\n      ![[photo.png]]',
+    '>     ![[photo.png]]',
+  ])('leaves %j alone', text => {
+    expect(found(text)).toEqual([]);
+  });
+
+  it('gives the place of each embed, also of the same image', () => {
+    const text = '가 ![[a.png]]\r\n`x` ![b](a.png) ![[a.png|c]] end';
+    expect(findEmbeds(text).map(({ start, end }) => text.slice(start, end))).toEqual([
+      '![[a.png]]',
+      '![b](a.png)',
+      '![[a.png|c]]',
+    ]);
+  });
+
+  it('keeps every position of the text in the mask', () => {
+    const text = 'a `b`\r\n\\* 😀 `c\r\n d` e\r\n\r\n    code\r\n';
+    const mask = maskCode(text);
+    const [c, e] = [CODE, ESCAPED];
+    expect(mask).toHaveLength(text.length);
+    expect(mask).toBe(
+      `a ${c.repeat(3)}\r\n${e.repeat(2)} 😀 ${c.repeat(2)}\r\n${c.repeat(3)} e\r\n\r\n${c.repeat(8)}\r\n`,
+    );
+  });
+
+  it('puts the addresses in the text', () => {
+    const image = { path: 'a.png', extension: 'png', hash: 'h', url: 'https://x/i.png' };
+    const parts = ['a ', { alt: 'A cat', image }, ' b ', { alt: '', image }];
+    expect(bodyWithImages(parts)).toBe('a ![A cat](https://x/i.png) b ![](https://x/i.png)');
+  });
+});

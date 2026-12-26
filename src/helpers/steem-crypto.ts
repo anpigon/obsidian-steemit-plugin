@@ -194,8 +194,8 @@ export function transactionDigest(tx: Transaction): Uint8Array {
 const isCanonical = (rs: Uint8Array) =>
   [0, 32].every(at => !(rs[at] & 0x80) && !(rs[at] === 0 && !(rs[at + 1] & 0x80)));
 
-export function signTransaction(tx: Transaction, privateKey: Uint8Array): SignedTransaction {
-  const digest = transactionDigest(tx);
+/** The signature of a SHA-256 digest in hex, with the header byte that Steem uses. */
+export function signDigest(digest: Uint8Array, privateKey: Uint8Array): string {
   // Signing is deterministic, so each attempt mixes in its own number.
   for (let attempt = 1; ; attempt++) {
     const signature = secp256k1.sign(digest, privateKey, {
@@ -206,8 +206,11 @@ export function signTransaction(tx: Transaction, privateKey: Uint8Array): Signed
     });
     const rs = signature.slice(1);
     if (isCanonical(rs)) {
-      const compact = concatBytes(Uint8Array.of(signature[0] + 31), rs);
-      return { ...tx, signatures: [bytesToHex(compact)] };
+      return bytesToHex(concatBytes(Uint8Array.of(signature[0] + 31), rs));
     }
   }
+}
+
+export function signTransaction(tx: Transaction, privateKey: Uint8Array): SignedTransaction {
+  return { ...tx, signatures: [signDigest(transactionDigest(tx), privateKey)] };
 }
