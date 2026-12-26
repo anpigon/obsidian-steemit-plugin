@@ -78,7 +78,7 @@ describe('Publisher.generate with Dataview and links', () => {
           getFirstLinkpathDest: () => linked,
         },
       },
-      settings: { username: ' tester ' },
+      settings: { username: ' tester ', accounts: [{ name: 'second' }] },
     };
     return new Publisher(plugin as unknown as SteemitPlugin).generate({ basename: 'n' } as TFile);
   }
@@ -181,6 +181,21 @@ describe('Publisher.generate with Dataview and links', () => {
     ['an unpublished note', {}, price],
     ['a note with a url', { permlink: 'p', url: 'https://x/$$' }, `[${price}](https://x/$$)`],
     ['a note with a permlink', { permlink: 'p$$' }, `[${price}](/@tester/p$$)`],
+    [
+      'a note of another account',
+      { permlink: 'p$$', 'steemit-record': 'second/p#0123456789abcdef' },
+      `[${price}](/@second/p$$)`,
+    ],
+    [
+      'a note of an account that is not listed',
+      { permlink: 'p', 'steemit-record': 'former/p#0123456789abcdef' },
+      `[${price}](/@former/p)`,
+    ],
+    [
+      'a note of another account with a url',
+      { permlink: 'p', url: 'https://x/$$', 'steemit-record': 'second/p#0123456789abcdef' },
+      `[${price}](https://x/$$)`,
+    ],
   ])('inserts the name of a link to %s as it is', async (_kind, frontMatter, expected) => {
     const result = await generateLinked(`[[note|${price}]]`, frontMatter);
     expect(result.body).toBe(expected);

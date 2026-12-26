@@ -1,5 +1,6 @@
 import { FrontMatterCache, Notice, TFile, getLinkpath } from 'obsidian';
 import type SteemitPlugin from '../main';
+import { accountOf } from './note-account';
 import { makeDefaultPermlink, stripFrontmatter, stripObsidianComments } from './utils';
 import { stripValueComments } from './dataview';
 import { type RenderedQuery, findCommentLeaks, readCommentData } from './comment-leaks';
@@ -147,10 +148,11 @@ export class Publisher {
               if (url) {
                 result = result.replace(linkMatch, () => `[${title || prettyName}](${url})`);
               } else {
+                // The account of the linked note, whichever account publishes this one.
+                const account = accountOf(frontmatter, this.plugin.settings);
                 result = result.replace(
                   linkMatch,
-                  () =>
-                    `[${title || prettyName}](/@${this.plugin.settings?.username.trim() ?? ''}/${permlink})`,
+                  () => `[${title || prettyName}](/@${account}/${permlink})`,
                 );
               }
             } else {

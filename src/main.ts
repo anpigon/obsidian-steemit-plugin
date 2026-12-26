@@ -1,7 +1,14 @@
 import { FrontMatterCache, MarkdownView, Notice, Plugin, stringifyYaml, TFile } from 'obsidian';
 
-import { Account, lacksAccounts, listedAccounts, withAccounts } from './helpers/accounts';
+import {
+  Account,
+  accountNames,
+  lacksAccounts,
+  listedAccounts,
+  withAccounts,
+} from './helpers/accounts';
 import { describeCheck, KeyStore } from './helpers/key-store';
+import { accountOf, noteAccount } from './helpers/note-account';
 import { Publisher } from './helpers/publisher';
 import { postRecord, recordUrl, SteemitClient, SteemitContent } from './helpers/steemit-client';
 import {
@@ -13,7 +20,7 @@ import {
 } from './helpers/utils';
 import { DEFAULT_SETTINGS, SteemitSettingTab } from './settings';
 import { SteemitPluginSettings, SteemitPost, SteemitPostOptions } from './types';
-import { SubmitConfirmModal } from './ui/submit_confirm_modal';
+import { Connection, SubmitConfirmModal } from './ui/submit_confirm_modal';
 
 /** Local storage: the accounts of this vault, in case an older version saves data.json without them. */
 const KNOWN_ACCOUNTS = 'steemit-accounts';
@@ -22,8 +29,6 @@ type Settings = SteemitPluginSettings & { accounts: Account[] };
 
 export default class SteemitPlugin extends Plugin {
   settings?: SteemitPluginSettings;
-  readonly appName = `${this.manifest.id}/${this.manifest.version}`;
-  client?: SteemitClient;
   private checkingKey = false;
   private readonly publishing = new Set<TFile>();
   private queue: Promise<unknown> = Promise.resolve();
@@ -98,8 +103,6 @@ export default class SteemitPlugin extends Plugin {
 
     // This adds a settings tab so the user can configure various aspects of the plugin
     this.addSettingTab(new SteemitSettingTab(this.app, this));
-
-    this.client = new SteemitClient(this.settings?.username, '', this.appName);
 
     this.app.workspace.onLayoutReady(() => void this.syncKey());
   }
@@ -212,7 +215,7 @@ export default class SteemitPlugin extends Plugin {
     const permlink = frontMatter?.permlink as string | number | null | undefined;
     return (
       steemitPostUrl(frontMatter?.url) ??
-      postUrl(this.settings?.username.trim() ?? '', permlink?.toString() ?? '')
+      postUrl(accountOf(frontMatter, this.settings), permlink?.toString() ?? '')
     );
   }
 
@@ -243,16 +246,20 @@ export default class SteemitPlugin extends Plugin {
         throw new Error('Post not found. The note was not changed.');
       }
       const metadata = JSON.parse(res.json_metadata || '{}') as { tags?: string[] };
-      const newFrontmatter = stringifyYaml({
+      const properties: Record<string, unknown> = {
         ...frontmatter,
         category: res.category,
         title: res.title,
         permlink: res.permlink,
         tags: metadata.tags,
-        // The note now has the text on Steemit, so an older record would give a false warning.
-        ...(res.author === this.settings?.username.trim() && { 'steemit-record': postRecord(res) }),
-      });
-      const content = `---\n${newFrontmatter}---\n${res.body}`;
+      };
+      // The note is now a copy of this post, so an older record would name the wrong post or account.
+      if (accountNames(this.settings).includes(res.author)) {
+        properties['steemit-record'] = postRecord(res);
+      } else {
+        delete properties['steemit-record'];
+      }
+      const content = `---\n${stringifyYaml(properties)}---\n${res.body}`;
 
       if (isEditing()) {
         assertUnchanged(view.editor.getValue());
@@ -269,21 +276,38 @@ export default class SteemitPlugin extends Plugin {
     }
   }
 
-  /** The key to publish with, or null after telling the user why there is none. */
-  private async getCheckedKey(username: string) {
+  /** Finds and checks the key of an account, and returns what is needed to publish from it. */
+  async connect(username: string): Promise<Connection> {
+    const key = await this.keys.findKey(username);
+    const result = await this.keys.checkKey(username, key, true);
+    if (!key || (result !== 'posting' && result !== 'offline')) {
+      return { message: describeCheck(result, username), client: null, isCurrent: () => false };
+    }
+    const isCurrent = () =>
+      accountNames(this.settings).includes(username) && this.keys.getKey(username) === key;
+    const client = new SteemitClient(username, key, undefined, () => {
+      if (!isCurrent()) {
+        throw new Error(
+          `Nothing was sent, because "${username}" or its key was changed in the settings.`,
+        );
+      }
+    });
+    const message =
+      result === 'offline' ? `${describeCheck(result, username)} You can still publish.` : '';
+    return { message, client, isCurrent };
+  }
+
+  /** For the only account: tells the user why it cannot publish, instead of opening the window. */
+  private async connectOnly(username: string): Promise<Connection | null> {
     if (this.checkingKey) {
       new Notice('Steemit: still checking your key. The publish window opens after that.');
       return null;
     }
     this.checkingKey = true;
     try {
-      const key = await this.keys.findKey(username);
-      const result = await this.keys.checkKey(username, key, true);
-      if (result === 'posting') return key;
-      const offline = result === 'offline';
-      const message = describeCheck(result, username);
-      new Notice(`Steemit: ${message}${offline ? ' You can still publish.' : ''}`, 10000);
-      return offline ? key : null;
+      const { message, ...connection } = await this.connect(username);
+      if (message) new Notice(`Steemit: ${message}`, 10000);
+      return connection.client && { ...connection, message: '' };
     } finally {
       this.checkingKey = false;
     }
@@ -298,36 +322,48 @@ export default class SteemitPlugin extends Plugin {
   async publishSteemit(file: TFile) {
     if (this.isPublishing(file)) return;
     try {
-      const username = this.settings?.username.trim() ?? '';
-      const postingKey = await this.getCheckedKey(username);
-      if (!postingKey) return;
-
       const publisher = new Publisher(this);
+      const account = () => accountOf(publisher.getFrontMatter(file), this.settings);
+
+      const start = account();
+      const names = accountNames(this.settings);
+      let first: Connection | undefined;
+      // Otherwise the window tells what is wrong, because another account can be chosen there.
+      if (!start || !names.some(name => name !== start)) {
+        const only = await this.connectOnly(names.length ? start : '');
+        if (!only) return;
+        first = only;
+      }
+
       const post = await publisher.generate(file);
       if (!post.body) {
         throw new Error('Content is empty.');
       }
 
-      if (
-        this.settings?.username.trim() !== username ||
-        this.keys.getKey(username) !== postingKey
-      ) {
+      if (account() !== start || (first && !first.isCurrent())) {
         throw new Error('The account settings changed. Run the command again.');
       }
 
-      const client = new SteemitClient(username, postingKey);
-      this.client = client;
-
-      new SubmitConfirmModal(
-        this,
-        client,
-        post,
-        (post, postOptions, existing) => {
+      const readNote = () => {
+        const frontMatter = publisher.getFrontMatter(file);
+        return {
+          record: frontMatter?.['steemit-record'] as unknown,
+          noteAccount: noteAccount(frontMatter, this.settings),
+        };
+      };
+      const note = readNote();
+      const opened = JSON.stringify(note);
+      new SubmitConfirmModal(this, post, {
+        account: start,
+        ...note,
+        isNoteCurrent: () => JSON.stringify(readNote()) === opened,
+        first,
+        connect: username => this.connect(username),
+        onSubmit: (client, post, postOptions, existing) => {
           void this.publishAndUpdate(client, post, postOptions, file, existing);
         },
-        publisher.warnings,
-        publisher.getFrontMatter(file)?.['steemit-record'] as unknown,
-      ).open();
+        warnings: publisher.warnings,
+      }).open();
     } catch (e) {
       new Notice(String(e));
     }
@@ -380,7 +416,14 @@ export default class SteemitPlugin extends Plugin {
       }
     } catch (err) {
       console.warn(err);
-      new Notice("The post was published, but the note's properties could not be updated.");
+      const message = createFragment(el => {
+        el.appendText(
+          `The post was published as "${client.username}", but the note's properties could not be updated, so the note may still name another account. Check it before you publish the note again. `,
+        );
+        if (url) el.createEl('a', { text: 'Open post', href: url, attr: { target: '_blank' } });
+      });
+      // Stays until clicked, because the user has to correct the note.
+      new Notice(message, 0);
     }
   }
 

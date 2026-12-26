@@ -59,6 +59,11 @@ export function withAccounts<T extends AccountSettings>(stored: T, known: Accoun
   return { ...stored, username, accounts, secretName: account.secretName };
 }
 
+/** The names of the accounts that the user can publish from. */
+export function accountNames(settings: AccountSettings | undefined) {
+  return settings ? withAccounts(settings).accounts.map(({ name }) => name) : [];
+}
+
 /** Whether data.json lacks accounts, because an older version wrote it. */
 export function lacksAccounts(stored: AccountSettings, known: Account[]) {
   if (!Array.isArray(stored.accounts)) return withAccounts(stored, known).accounts.length > 0;

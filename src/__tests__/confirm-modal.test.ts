@@ -1,159 +1,139 @@
-import { postRecord, SteemitClient, SteemitContent } from '../helpers/steemit-client';
+import { MyCommunity, postRecord, SteemitClient, SteemitContent } from '../helpers/steemit-client';
 import type SteemitPlugin from '../main';
 import { RewardType, SteemitPost } from '../types';
-import { SubmitConfirmModal } from '../ui/submit_confirm_modal';
+import { Connection, PublishOptions, SubmitConfirmModal } from '../ui/submit_confirm_modal';
 import { addObsidianDom } from './helpers/dom';
 
 const mockNotice = vi.hoisted(() => vi.fn());
 
-// The obsidian package ships types only, so the runtime parts are stubbed here.
-vi.mock('obsidian', () => {
-  class Text {
-    inputEl = document.createElement('input');
-    setValue(value: string) {
-      this.inputEl.value = value;
-      return this;
-    }
-    setPlaceholder() {
-      return this;
-    }
-    setDisabled(disabled: boolean) {
-      this.inputEl.disabled = disabled;
-      return this;
-    }
-    onChange(listener: (value: string) => void) {
-      this.inputEl.addEventListener('input', () => listener(this.inputEl.value));
-      return this;
-    }
-  }
-  class Dropdown {
-    selectEl = document.createElement('select');
-    addOption(value: string, text: string) {
-      this.selectEl.add(new Option(text, value));
-      return this;
-    }
-    addOptions(options: Record<string, string>) {
-      for (const [value, text] of Object.entries(options)) this.addOption(value, text);
-      return this;
-    }
-    setValue(value: string) {
-      this.selectEl.value = value;
-      return this;
-    }
-    setDisabled(disabled: boolean) {
-      this.selectEl.disabled = disabled;
-      return this;
-    }
-    onChange(listener: (value: string) => void) {
-      this.selectEl.addEventListener('change', () => listener(this.selectEl.value));
-      return this;
-    }
-  }
-  class Button {
-    buttonEl = document.createElement('button');
-    setButtonText(text: string) {
-      this.buttonEl.textContent = text;
-      return this;
-    }
-    setDisabled(disabled: boolean) {
-      this.buttonEl.disabled = disabled;
-      return this;
-    }
-    setCta() {
-      this.buttonEl.classList.add('mod-cta');
-      return this;
-    }
-    onClick(listener: () => void) {
-      this.buttonEl.addEventListener('click', listener);
-      return this;
-    }
-  }
-  class Setting {
-    el = document.createElement('div');
-    descEl = document.createElement('p');
-    components: { setDisabled?: (disabled: boolean) => unknown }[] = [];
-    constructor(parent: HTMLElement) {
-      parent.append(this.el);
-      this.el.append(this.descEl);
-    }
-    setName(name: string) {
-      this.el.dataset.name = name;
-      return this;
-    }
-    setDesc(text: string) {
-      this.descEl.textContent = text;
-      return this;
-    }
-    setClass() {
-      return this;
-    }
-    setDisabled(disabled: boolean) {
-      for (const component of this.components) component.setDisabled?.(disabled);
-      return this;
-    }
-    addText(build: (text: Text) => void) {
-      const text = new Text();
-      this.el.append(text.inputEl);
-      build(text);
-      return this;
-    }
-    addDropdown(build: (dropdown: Dropdown) => void) {
-      const dropdown = new Dropdown();
-      this.components.push(dropdown);
-      this.el.append(dropdown.selectEl);
-      build(dropdown);
-      return this;
-    }
-    addButton(build: (button: Button) => void) {
-      const button = new Button();
-      this.el.append(button.buttonEl);
-      build(button);
-      return this;
-    }
-  }
-  return {
-    Modal: class {
-      titleEl = document.createElement('div');
-      contentEl = document.createElement('div');
-      onClose() {}
-      close() {
-        this.onClose();
-      }
-    },
-    Setting,
-    Notice: class {
-      constructor(message: string) {
-        mockNotice(message);
-      }
-    },
-    request: vi.fn(),
-  };
-});
+vi.mock('obsidian', async () => (await import('./helpers/obsidian-ui')).obsidianUi(mockNotice));
 
 addObsidianDom();
 
 const subscribed = [{ name: 'hive-1', title: 'Subscribed', role: 'guest', context: '' }];
 const note: SteemitPost = { category: 'kr', permlink: 'p', title: 't', body: 'b', tags: 'a' };
 
-function categories(category: string, getMyCommunities: () => Promise<unknown>) {
-  const client = { getMyCommunities } as unknown as SteemitClient;
-  const post = { ...note, category };
-  const modal = new SubmitConfirmModal({} as SteemitPlugin, client, post, vi.fn());
-  return modal.getCommunityCategories(category);
+type Answer = SteemitContent | null | Error;
+
+const settle = () => vi.advanceTimersByTimeAsync(0);
+
+/** What the plugin returns for an account whose key is fine. */
+const connected = (account: string, message = ''): Connection => ({
+  message,
+  client: new SteemitClient(account),
+  isCurrent: () => true,
+});
+const refused = (message: string): Connection => ({
+  message,
+  client: null,
+  isCurrent: () => false,
+});
+
+interface Setup {
+  names?: string[];
+  options?: Partial<PublishOptions>;
+  post?: Partial<SteemitPost>;
+  /** The default category in the settings. */
+  category?: string;
+  communities?: (account: string) => Promise<MyCommunity[]>;
 }
 
-const loaded = async () => subscribed;
-const failing = async () => {
-  throw new Error('offline');
-};
+/** Opens a window for "tester". Lookups are answered by `answer`, and nothing reaches Steem. */
+async function open(
+  answer: Answer | ((permlink: string, account: string) => Promise<Answer>),
+  {
+    names = ['tester'],
+    options = {},
+    post = {},
+    category,
+    communities = async () => subscribed,
+  }: Setup = {},
+) {
+  let current = answer;
+  vi.spyOn(SteemitClient.prototype, 'getMyCommunities').mockImplementation(function (
+    this: SteemitClient,
+  ) {
+    return communities(this.username);
+  });
+  const findPost = vi.spyOn(SteemitClient.prototype, 'findPost').mockClear();
+  findPost.mockImplementation(async function (this: SteemitClient, permlink) {
+    const result = typeof current === 'function' ? await current(permlink, this.username) : current;
+    if (result instanceof Error) throw result;
+    return result;
+  });
+  const settings = {
+    username: names[0],
+    accounts: names.map(name => ({ name })),
+    rewardType: RewardType.SP,
+    category,
+  };
+  const connect = vi.fn(async (account: string) => connected(account));
+  const onSubmit = vi.fn<PublishOptions['onSubmit']>();
+  const modal = new SubmitConfirmModal(
+    { settings } as unknown as SteemitPlugin,
+    { ...note, ...post },
+    {
+      account: 'tester',
+      noteAccount: null,
+      isNoteCurrent: () => true,
+      connect,
+      onSubmit,
+      ...options,
+    },
+  );
+  modal.onOpen();
+  await settle();
+  const find = <T extends HTMLElement>(selector: string) =>
+    modal.contentEl.querySelector(selector) as T;
+  const select = (name: string) => find<HTMLSelectElement>(`[data-name="${name}"] select`);
+  const change = (name: string, value: string, event = 'input') => {
+    const input = find<HTMLInputElement>(`[data-name="${name}"] :is(input, select)`);
+    input.value = value;
+    input.dispatchEvent(new Event(event));
+  };
+  return {
+    modal,
+    settings,
+    connect,
+    onSubmit,
+    /** What was handed over to be sent, with the account that it is sent from. */
+    sent: () => onSubmit.mock.calls.map(([client, ...rest]) => [client.username, ...rest]),
+    findPost,
+    answer: (next: Answer) => (current = next),
+    button: () => find<HTMLButtonElement>('.mod-cta'),
+    accountStatus: () => modal.contentEl.querySelectorAll('.steem-plugin__status')[0].textContent,
+    status: () => modal.contentEl.querySelectorAll('.steem-plugin__status')[1],
+    select,
+    options: (name: string) =>
+      Object.fromEntries(Array.from(select(name).options, ({ value, text }) => [value, text])),
+    change,
+    choose: (account: string) => change('Account', account, 'change'),
+    type: (value: string) => change('Permlink', value),
+  };
+}
+
+/** Promises that the test settles, by name, in the order it wants. */
+function later<T>() {
+  const answers: Record<string, (value: T) => void> = {};
+  return { answers, wait: (name: string) => new Promise<T>(resolve => (answers[name] = resolve)) };
+}
 
 beforeEach(() => {
   mockNotice.mockClear();
+  vi.useFakeTimers();
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
   vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 });
 
+afterEach(() => void vi.useRealTimers());
+
 describe('community options', () => {
+  const failing = async () => {
+    throw new Error('offline');
+  };
+  const categories = async (category: string, communities?: Setup['communities']) =>
+    (await open(null, { post: { category }, communities })).options('Community');
+
   it.each([
     ['hive-101145', 'hive-101145'],
     ['kr', 'My blog (kr)'],
@@ -167,7 +147,7 @@ describe('community options', () => {
     ['hive-mind', 'My blog (hive-mind)'],
     ['hive-1', 'Subscribed'],
   ])('labels the current category %s', async (category, label) => {
-    expect(await categories(category, loaded)).toEqual({
+    expect(await categories(category)).toEqual({
       '': 'My blog',
       'hive-1': 'Subscribed',
       [category]: label,
@@ -175,14 +155,12 @@ describe('community options', () => {
   });
 
   it('offers only the blog and the communities without a category', async () => {
-    expect(await categories('', loaded)).toEqual({ '': 'My blog', 'hive-1': 'Subscribed' });
+    expect(await categories('')).toEqual({ '': 'My blog', 'hive-1': 'Subscribed' });
     expect(await categories('', failing)).toEqual({ '': 'My blog' });
   });
 });
 
 describe('new post or update', () => {
-  type Answer = SteemitContent | null | Error;
-
   const onSteemit = (changes: Partial<SteemitContent> = {}): SteemitContent => ({
     author: 'tester',
     permlink: 'p',
@@ -195,54 +173,8 @@ describe('new post or update', () => {
     ...changes,
   });
 
-  async function open(
-    answer: Answer | ((permlink: string) => Promise<Answer>),
-    { warnings = [] as string[], record = undefined as unknown, post = {} } = {},
-  ) {
-    let current = answer;
-    const client = new SteemitClient('tester');
-    vi.spyOn(client, 'getMyCommunities').mockResolvedValue(subscribed);
-    const findPost = vi.spyOn(client, 'findPost').mockImplementation(async permlink => {
-      const result = typeof current === 'function' ? await current(permlink) : current;
-      if (result instanceof Error) throw result;
-      return result;
-    });
-    const callback = vi.fn();
-    const modal = new SubmitConfirmModal(
-      { settings: { rewardType: RewardType.SP } } as SteemitPlugin,
-      client,
-      { ...note, ...post },
-      callback,
-      warnings,
-      record,
-    );
-    await modal.onOpen();
-    await settle();
-    const find = <T extends HTMLElement>(selector: string) =>
-      modal.contentEl.querySelector(selector) as T;
-    return {
-      modal,
-      callback,
-      findPost,
-      answer: (next: Answer) => (current = next),
-      button: () => find<HTMLButtonElement>('.mod-cta'),
-      status: () => find('.steem-plugin__status'),
-      select: (name: string) => find<HTMLSelectElement>(`[data-name="${name}"] select`),
-      type: (value: string) => {
-        const input = find<HTMLInputElement>('[data-name="Permlink"] input');
-        input.value = value;
-        input.dispatchEvent(new Event('input'));
-      },
-    };
-  }
-
-  const settle = () => vi.advanceTimersByTimeAsync(0);
-
-  beforeEach(() => void vi.useFakeTimers());
-  afterEach(() => void vi.useRealTimers());
-
   it('publishes a new post with the chosen category and rewards', async () => {
-    const { button, status, select, callback, modal } = await open(null);
+    const { button, status, select, sent, modal } = await open(null);
     expect(modal.titleEl.textContent).toBe('Publish to Steemit');
     expect(button().textContent).toBe('Publish');
     expect(status().textContent).toContain('new post');
@@ -250,12 +182,12 @@ describe('new post or update', () => {
 
     button().click();
     await settle();
-    expect(callback.mock.calls).toEqual([[note, { rewardType: RewardType.SP }]]);
+    expect(sent()).toEqual([['tester', note, { rewardType: RewardType.SP }]]);
   });
 
   it('presents an update, with a link and without the choices that cannot change', async () => {
     const existing = onSteemit();
-    const { button, status, select, callback, modal } = await open(existing);
+    const { button, status, select, sent, modal } = await open(existing);
     expect(modal.titleEl.textContent).toBe('Update post on Steemit');
     expect(button().textContent).toBe('Update');
     expect(status().querySelector('a')?.getAttribute('href')).toBe('https://steemit.com/@tester/p');
@@ -267,21 +199,18 @@ describe('new post or update', () => {
 
     button().click();
     await settle();
-    expect(callback).toHaveBeenCalledTimes(1);
-    expect(callback).toHaveBeenCalledWith(
-      { ...note, category: 'hive-9' },
-      { rewardType: RewardType.SP },
-      existing,
-    );
+    expect(sent()).toEqual([
+      ['tester', { ...note, category: 'hive-9' }, { rewardType: RewardType.SP }, existing],
+    ]);
   });
 
   it('lets the user decide when the lookup fails', async () => {
-    const { button, status, callback } = await open(new Error('offline'));
+    const { button, status, onSubmit } = await open(new Error('offline'));
     expect(button().textContent).toBe('Publish anyway');
     expect(status().textContent).toContain('Could not check');
     button().click();
     await settle();
-    expect(callback).toHaveBeenCalledTimes(1);
+    expect(onSubmit).toHaveBeenCalledTimes(1);
   });
 
   it('gives up on a lookup that never ends', async () => {
@@ -297,18 +226,18 @@ describe('new post or update', () => {
     ['an update', onSteemit(), 'Update anyway'],
     ['an unknown state', new Error('offline'), 'Publish anyway'],
   ])('keeps the private text warning for %s', async (_state, answer, label) => {
-    const { button, modal } = await open(answer, { warnings: ['secret in "n"'] });
+    const { button, modal } = await open(answer, { options: { warnings: ['secret in "n"'] } });
     expect(button().textContent).toBe(label);
     expect(modal.contentEl.textContent).toContain('may include private text');
     expect(modal.contentEl.textContent).toContain('secret in "n"');
   });
 
   it('does not publish over a comment', async () => {
-    const { button, status, modal, callback } = await open(onSteemit({ parent_author: 'other' }));
+    const { button, status, modal, onSubmit } = await open(onSteemit({ parent_author: 'other' }));
     expect(status().textContent).toContain('comment');
     expect(button().disabled).toBe(true);
     await modal.handleSubmit();
-    expect(callback).not.toHaveBeenCalled();
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 
   it('follows the permlink and drops a late answer for an earlier one', async () => {
@@ -347,23 +276,23 @@ describe('new post or update', () => {
   ])(
     'asks again when the post %s while the window was open',
     async (_case, before, after, label) => {
-      const { button, callback, answer } = await open(before);
+      const { button, onSubmit, answer } = await open(before);
       answer(after);
       button().click();
       await settle();
-      expect(callback).not.toHaveBeenCalled();
+      expect(onSubmit).not.toHaveBeenCalled();
       expect(mockNotice).toHaveBeenCalledWith(expect.stringContaining('Nothing was sent'));
       expect(button().textContent).toBe(label);
 
       button().click();
       await settle();
-      expect(callback).toHaveBeenCalledTimes(1);
+      expect(onSubmit).toHaveBeenCalledTimes(1);
     },
   );
 
   describe('inputs', () => {
     type Window = Awaited<ReturnType<typeof open>>;
-    const inputs = ['Community', 'Permlink', 'Title', 'Tags', 'Rewards'];
+    const inputs = ['Account', 'Community', 'Permlink', 'Title', 'Tags', 'Rewards'];
     const locked = ({ modal }: Window) =>
       inputs.filter(
         name =>
@@ -383,7 +312,7 @@ describe('new post or update', () => {
       ['a failed check', new Error('offline'), { category: '' }, []],
     ])('are locked during the last check only: %s', async (_case, after, post, expected) => {
       const { answers, lookUp } = slow();
-      const window = await open(lookUp, { post });
+      const window = await open(lookUp, { post, names: ['tester', 'second'] });
       const before = post.category === '' ? [] : ['Community'];
       expect(locked(window)).toEqual(before);
       // Not the state after the last check, so that nothing is sent.
@@ -394,7 +323,7 @@ describe('new post or update', () => {
       expect(locked(window)).toEqual(inputs);
       answers[1](after);
       await settle();
-      expect(window.callback).not.toHaveBeenCalled();
+      expect(window.onSubmit).not.toHaveBeenCalled();
       expect(locked(window)).toEqual(expected);
     });
 
@@ -409,7 +338,7 @@ describe('new post or update', () => {
 
     it('are usable again when the post could not be handed over', async () => {
       const window = await open(null, { post: { category: '' } });
-      window.callback.mockImplementationOnce(() => {
+      window.onSubmit.mockImplementationOnce(() => {
         throw new Error('broken');
       });
       window.button().click();
@@ -427,10 +356,10 @@ describe('new post or update', () => {
   });
 
   it('sends once for a double click', async () => {
-    const { modal, callback } = await open(null);
+    const { modal, onSubmit } = await open(null);
     await Promise.all([modal.handleSubmit(), modal.handleSubmit()]);
     await modal.handleSubmit();
-    expect(callback).toHaveBeenCalledTimes(1);
+    expect(onSubmit).toHaveBeenCalledTimes(1);
   });
 
   it('sends nothing when the window is closed or the permlink edited during the last check', async () => {
@@ -438,13 +367,13 @@ describe('new post or update', () => {
     const submitted = closed.modal.handleSubmit();
     closed.modal.close();
     await submitted;
-    expect(closed.callback).not.toHaveBeenCalled();
+    expect(closed.onSubmit).not.toHaveBeenCalled();
 
     const edited = await open(null);
     edited.button().click();
     edited.type('q');
     await vi.advanceTimersByTimeAsync(400);
-    expect(edited.callback).not.toHaveBeenCalled();
+    expect(edited.onSubmit).not.toHaveBeenCalled();
     expect(edited.button().textContent).toBe('Publish');
   });
 
@@ -452,13 +381,15 @@ describe('new post or update', () => {
     const record = postRecord(onSteemit());
 
     it('says nothing when it is unchanged', async () => {
-      const { button, status } = await open(onSteemit({ body: 'Old body\n' }), { record });
+      const { button, status } = await open(onSteemit({ body: 'Old body\n' }), {
+        options: { record },
+      });
       expect(status().textContent).not.toContain('differs');
       expect(button().textContent).toBe('Update');
     });
 
     it('warns after an edit on Steemit', async () => {
-      const { button, status } = await open(onSteemit({ body: 'Edited' }), { record });
+      const { button, status } = await open(onSteemit({ body: 'Edited' }), { options: { record } });
       expect(status().textContent).toContain('differs');
       expect(button().textContent).toBe('Update anyway');
     });
@@ -468,18 +399,18 @@ describe('new post or update', () => {
       ['belongs to another post', record.replace('/p#', '/other#')],
       ['is not text', { a: 1 }],
     ])('says nothing when the record %s', async (_case, other) => {
-      const { status } = await open(onSteemit({ body: 'Edited' }), { record: other });
+      const { status } = await open(onSteemit({ body: 'Edited' }), { options: { record: other } });
       expect(status().textContent).not.toContain('differs');
     });
 
     it('says nothing when Steemit already has the text of the note', async () => {
       const sent = new SteemitClient('tester').createCommentOperation(note, onSteemit());
-      const { status } = await open(onSteemit(sent), { record });
+      const { status } = await open(onSteemit(sent), { options: { record } });
       expect(status().textContent).not.toContain('differs');
     });
 
     it('takes care when a published post is not found, and sends the chosen rewards', async () => {
-      const { button, status, select, callback } = await open(null, { record });
+      const { button, status, select, sent } = await open(null, { options: { record } });
       expect(status().textContent).toContain('published only moments ago');
       expect(status().textContent).toContain('may replace it');
       expect(status().classList.contains('steem-plugin__warning')).toBe(true);
@@ -488,16 +419,445 @@ describe('new post or update', () => {
 
       button().click();
       await settle();
-      expect(callback.mock.calls).toEqual([[note, { rewardType: RewardType.SP }]]);
+      expect(sent()).toEqual([['tester', note, { rewardType: RewardType.SP }]]);
     });
 
     it('asks again when a post that was not found turns up', async () => {
-      const { button, callback, answer } = await open(null, { record });
+      const { button, onSubmit, answer } = await open(null, { options: { record } });
       answer(onSteemit());
       button().click();
       await settle();
-      expect(callback).not.toHaveBeenCalled();
+      expect(onSubmit).not.toHaveBeenCalled();
       expect(button().textContent).toBe('Update');
     });
+  });
+});
+
+describe('the account', () => {
+  const names = ['tester', 'second'];
+  const byAccount = (posts: Record<string, Answer>) => async (_permlink: string, account: string) =>
+    posts[account] ?? null;
+  const postOf = (author: string): SteemitContent => ({
+    author,
+    permlink: 'p',
+    category: 'hive-9',
+    parent_permlink: 'hive-9',
+    title: `Post of ${author}`,
+    body: 'Body',
+    json_metadata: '{}',
+  });
+
+  it('is plain text when there is nothing to choose', async () => {
+    const { modal, select, button, connect } = await open(null);
+    expect(modal.contentEl.querySelector('[data-name="Account"]')?.textContent).toBe('tester');
+    expect(select('Account')).toBeNull();
+    expect(button().disabled).toBe(false);
+    expect(connect.mock.calls).toEqual([['tester']]);
+  });
+
+  it('is not the focused field, where a stray key press would change it', async () => {
+    const { modal } = await open(null, { names });
+    document.body.append(modal.titleEl, modal.contentEl);
+    modal.open();
+    expect(document.activeElement).toBe(modal.titleEl);
+    modal.titleEl.remove();
+    modal.contentEl.remove();
+  });
+
+  it('does not check a key again that was checked before the window opened', async () => {
+    const { connect, button } = await open(null, { options: { first: connected('tester') } });
+    expect(connect).not.toHaveBeenCalled();
+    expect(button().disabled).toBe(false);
+  });
+
+  it('starts with the given account and publishes from the chosen one', async () => {
+    const { options, select, choose, button, sent, status, findPost } = await open(
+      byAccount({ tester: postOf('tester') }),
+      { names },
+    );
+    expect(options('Account')).toEqual({ tester: 'tester', second: 'second' });
+    expect(select('Account').value).toBe('tester');
+    expect(button().textContent).toBe('Update');
+
+    choose('second');
+    expect(button().disabled).toBe(true);
+    await settle();
+    expect(status().textContent).toContain('new post');
+    expect(findPost.mock.contexts.map(client => (client as SteemitClient).username)).toEqual(names);
+    button().click();
+    await settle();
+    expect(sent()).toEqual([['second', note, { rewardType: RewardType.SP }]]);
+  });
+
+  it('uses the first account again after a change of mind', async () => {
+    const { choose, button, sent } = await open(null, { names });
+    choose('second');
+    await settle();
+    choose('tester');
+    await settle();
+    button().click();
+    await settle();
+    expect(sent().map(([account]) => account)).toEqual(['tester']);
+  });
+
+  it('keeps what the user typed and chose', async () => {
+    const post = { category: '', permlink: 'p' };
+    const { modal, change, choose, options, select, button, sent } = await open(null, {
+      names,
+      post,
+      communities: async account =>
+        account === 'tester'
+          ? subscribed
+          : [{ name: 'hive-2', title: 'Two', role: 'guest', context: '' }],
+    });
+    change('Community', 'hive-1', 'change');
+    change('Title', 'New title');
+    change('Tags', 'x y');
+    change('Rewards', RewardType.DP, 'change');
+    change('Permlink', 'q');
+    choose('second');
+    await settle();
+
+    const value = (name: string) =>
+      modal.contentEl.querySelector<HTMLInputElement>(`[data-name="${name}"] input`)?.value;
+    expect(['Permlink', 'Title', 'Tags'].map(value)).toEqual(['q', 'New title', 'x y']);
+    // Not joined by the second account.
+    expect(select('Community').value).toBe('hive-1');
+    expect(options('Community')).toEqual({
+      '': 'My blog',
+      'hive-1': 'Subscribed',
+      'hive-2': 'Two',
+    });
+    button().click();
+    await settle();
+    expect(sent()).toEqual([
+      [
+        'second',
+        { ...note, category: 'hive-1', permlink: 'q', title: 'New title', tags: 'x y' },
+        { rewardType: RewardType.DP },
+      ],
+    ]);
+  });
+
+  it.each([
+    ['of the note', { category: 'hive-7', permlink: '' }, undefined],
+    ['of the settings', { category: '', permlink: '' }, 'hive-7'],
+  ])('keeps offering the first category %s after another choice', async (_case, post, category) => {
+    const { change, type, choose, options, select, button, sent } = await open(null, {
+      names,
+      post,
+      category,
+    });
+    const offered = { '': 'My blog', 'hive-7': 'hive-7', 'hive-1': 'Subscribed' };
+    expect(select('Community').value).toBe('hive-7');
+    change('Community', '', 'change');
+    type('q');
+    await vi.advanceTimersByTimeAsync(400);
+    expect(options('Community')).toEqual(offered);
+    choose('second');
+    await settle();
+    expect(options('Community')).toEqual(offered);
+    expect(select('Community').value).toBe('');
+
+    change('Community', 'hive-7', 'change');
+    button().click();
+    await settle();
+    expect(sent()).toMatchObject([['second', { category: 'hive-7' }, {}]]);
+  });
+
+  it('shows the community of the user again after an update of another account', async () => {
+    const { choose, select } = await open(byAccount({ tester: postOf('tester') }), {
+      names,
+      post: { category: '' },
+    });
+    expect(select('Community').value).toBe('hive-9');
+    choose('second');
+    expect(select('Community').value).toBe('');
+    await settle();
+    expect(select('Community').disabled).toBe(false);
+    expect(select('Rewards').value).toBe(RewardType.SP);
+  });
+
+  describe('drops a late answer for the account before it', () => {
+    it('about the key', async () => {
+      const { answers, wait } = later<Connection>();
+      const { choose, button, accountStatus, status, sent } = await open(null, {
+        names,
+        options: { connect: wait },
+      });
+      expect(button().disabled).toBe(true);
+      expect(status().textContent).toContain('Checking the posting key');
+      choose('second');
+      await settle();
+      answers.tester(refused('wrong key of tester'));
+      await settle();
+      expect(accountStatus()).toBe('');
+      expect(button().disabled).toBe(true);
+      answers.second(connected('second'));
+      await settle();
+      button().click();
+      await settle();
+      expect(sent().map(([account]) => account)).toEqual(['second']);
+    });
+
+    it('about the key, when the newer answer came first', async () => {
+      const { answers, wait } = later<Connection>();
+      const { choose, button, accountStatus, sent } = await open(null, {
+        names,
+        options: { connect: wait },
+      });
+      choose('second');
+      answers.second(refused('wrong key of second'));
+      await settle();
+      answers.tester(connected('tester'));
+      await settle();
+      expect(accountStatus()).toBe('wrong key of second');
+      expect(button().disabled).toBe(true);
+      expect(sent()).toEqual([]);
+    });
+
+    it.each([
+      ['older', 'newer'],
+      ['newer', 'older'],
+    ])('about the communities: %s, then %s', async (...order) => {
+      const { answers, wait } = later<MyCommunity[]>();
+      const { choose, options } = await open(null, { names, communities: wait });
+      choose('second');
+      await settle();
+      const list = (name: string) => [{ name, title: name, role: '', context: '' }];
+      const answer = {
+        older: () => answers.tester(list('hive-1')),
+        newer: () => answers.second(list('hive-2')),
+      };
+      for (const which of order as ('older' | 'newer')[]) {
+        answer[which]();
+        await settle();
+      }
+      expect(options('Community')).toEqual({
+        '': 'My blog',
+        kr: 'My blog (kr)',
+        'hive-2': 'hive-2',
+      });
+    });
+
+    it.each([
+      ['older', 'newer'],
+      ['newer', 'older'],
+    ])('about the post: %s, then %s', async (...order) => {
+      const { answers, wait } = later<Answer>();
+      const { choose, status, button } = await open((_permlink, account) => wait(account), {
+        names,
+      });
+      choose('second');
+      await settle();
+      const answer = {
+        older: () => answers.tester(postOf('tester')),
+        newer: () => answers.second(null),
+      };
+      for (const which of order as ('older' | 'newer')[]) {
+        answer[which]();
+        await settle();
+        expect(status().textContent).not.toContain('Post of tester');
+        if (which === 'older' && order[0] === 'older') expect(button().disabled).toBe(true);
+      }
+      expect(button().textContent).toBe('Publish');
+      expect(button().disabled).toBe(false);
+    });
+
+    it('about the communities, when loading failed', async () => {
+      let fail = (_error: Error) => {};
+      const { choose } = await open(null, {
+        names,
+        communities: account =>
+          account === 'tester'
+            ? new Promise((_, reject) => (fail = reject))
+            : Promise.resolve(subscribed),
+      });
+      choose('second');
+      fail(new Error('offline'));
+      await settle();
+      expect(mockNotice).not.toHaveBeenCalled();
+    });
+  });
+
+  it('looks an edited permlink up once under the new account', async () => {
+    const { type, choose, findPost } = await open(null, { names });
+    findPost.mockClear();
+    type('q');
+    choose('second');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(findPost.mock.calls).toEqual([['q']]);
+    expect((findPost.mock.contexts[0] as SteemitClient).username).toBe('second');
+  });
+
+  it('says what is wrong with the key, cannot publish, and lets the user choose', async () => {
+    const { modal, button, accountStatus, status, choose, onSubmit, sent } = await open(null, {
+      names,
+      options: {
+        connect: async account =>
+          account === 'tester' ? refused('no key of tester') : connected(account),
+      },
+    });
+    expect(accountStatus()).toBe('no key of tester');
+    expect(status().textContent).toBe('');
+    expect(button().disabled).toBe(true);
+    await modal.handleSubmit();
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    choose('second');
+    await settle();
+    expect(accountStatus()).toBe('');
+    button().click();
+    await settle();
+    expect(sent().map(([account]) => account)).toEqual(['second']);
+  });
+
+  it('cannot publish when the check of the key fails in an unexpected way', async () => {
+    const connect = async () => {
+      throw new Error('broken');
+    };
+    const { button, accountStatus } = await open(null, { names, options: { connect } });
+    expect(accountStatus()).toContain('could not be checked');
+    expect(button().disabled).toBe(true);
+  });
+
+  it('can publish when Steem could not check the key, and says so', async () => {
+    const connect = async (account: string) => connected(account, 'could not reach Steem');
+    const { button, accountStatus } = await open(null, { names, options: { connect } });
+    expect(accountStatus()).toBe('could not reach Steem');
+    expect(button().disabled).toBe(false);
+  });
+
+  it('starts with an account that is not listed, asks nothing about it, and cannot publish', async () => {
+    const communities = vi.fn(async () => subscribed);
+    const { modal, connect, findPost, button, accountStatus, options, type, choose, sent } =
+      await open(null, {
+        communities,
+        options: { account: 'former', noteAccount: 'former' },
+      });
+    expect(options('Account')).toEqual({ tester: 'tester', former: 'former' });
+    expect(accountStatus()).toContain('published as "former", which is not in the plugin settings');
+    type('q');
+    await vi.advanceTimersByTimeAsync(400);
+    expect(button().disabled).toBe(true);
+    await modal.handleSubmit();
+    for (const ask of [connect, findPost, communities]) expect(ask).not.toHaveBeenCalled();
+    expect(sent()).toEqual([]);
+
+    choose('tester');
+    await settle();
+    expect(accountStatus()).toContain('published as "former". Publishing as "tester" creates');
+    expect(button().textContent).toBe('Publish anyway');
+    button().click();
+    await settle();
+    expect(sent().map(([account]) => account)).toEqual(['tester']);
+  });
+
+  it('warns only when another account than that of the note is chosen', async () => {
+    const { button, accountStatus, choose } = await open(
+      byAccount({ tester: postOf('tester'), second: postOf('second') }),
+      { names, options: { noteAccount: 'tester' } },
+    );
+    expect(accountStatus()).toBe('');
+    expect(button().textContent).toBe('Update');
+    choose('second');
+    await settle();
+    expect(accountStatus()).toContain('The post of "tester" stays as it is.');
+    expect(button().textContent).toBe('Update anyway');
+    choose('tester');
+    await settle();
+    expect(accountStatus()).toBe('');
+    expect(button().textContent).toBe('Update');
+  });
+
+  it('cannot be changed during the last check', async () => {
+    const answers: ((answer: Answer) => void)[] = [];
+    const { choose, select, button, connect, sent } = await open(
+      () => new Promise<Answer>(resolve => answers.push(resolve)),
+      { names },
+    );
+    answers[0](null);
+    await settle();
+    button().click();
+    expect(select('Account').disabled).toBe(true);
+    // Even if something changes the disabled field.
+    choose('second');
+    button().click();
+    await settle();
+    expect(connect.mock.calls).toEqual([['tester']]);
+    answers[1](null);
+    await settle();
+    expect(answers).toHaveLength(2);
+    expect(sent().map(([account]) => account)).toEqual(['tester']);
+  });
+
+  it('sends nothing when the connection signs for another account', async () => {
+    const connect = async () => connected('second');
+    const { button, onSubmit } = await open(null, { names, options: { connect } });
+    button().click();
+    await settle();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing after the key was replaced, and checks the account again', async () => {
+    let isCurrent = true;
+    const connect = vi.fn(async (account: string) => ({
+      ...connected(account),
+      isCurrent: () => isCurrent,
+    }));
+    const { button, onSubmit } = await open(null, { names, options: { connect } });
+    isCurrent = false;
+    button().click();
+    await settle();
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(mockNotice).toHaveBeenCalledWith(expect.stringContaining('Nothing was sent'));
+    expect(connect).toHaveBeenCalledTimes(2);
+
+    isCurrent = true;
+    button().click();
+    await settle();
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends nothing after the note was changed, and keeps the window as it is', async () => {
+    let isCurrent = true;
+    const { change, button, onSubmit, connect, modal } = await open(null, {
+      names,
+      options: { isNoteCurrent: () => isCurrent },
+    });
+    change('Title', 'Typed');
+    button().click();
+    // During the last check.
+    isCurrent = false;
+    await settle();
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(mockNotice).toHaveBeenCalledWith(expect.stringContaining('run the command again'));
+    expect(connect).toHaveBeenCalledTimes(1);
+    expect(modal.postData.title).toBe('Typed');
+    expect(button().disabled).toBe(false);
+  });
+
+  it('offers the other accounts when the only one was replaced while the window was open', async () => {
+    const { settings, button, onSubmit, options, accountStatus } = await open(null, {
+      options: { first: { ...connected('tester'), isCurrent: () => false } },
+    });
+    settings.username = 'second';
+    settings.accounts = [{ name: 'second' }];
+    button().click();
+    await settle();
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(options('Account')).toEqual({ second: 'second', tester: 'tester' });
+    expect(accountStatus()).toContain('"tester" is not in the plugin settings');
+    expect(button().disabled).toBe(true);
+  });
+
+  it('does nothing with answers that arrive after the window was closed', async () => {
+    const { answers, wait } = later<Connection>();
+    const { modal, onSubmit } = await open(null, { names, options: { connect: wait } });
+    modal.close();
+    answers.tester(connected('tester'));
+    await settle();
+    await modal.handleSubmit();
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 });

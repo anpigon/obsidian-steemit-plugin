@@ -1,10 +1,7 @@
-import { secp256k1 } from '@noble/curves/secp256k1.js';
-import { hexToBytes } from '@noble/hashes/utils.js';
-import { MarkdownView, request, RequestUrlParam, TFile } from 'obsidian';
+import { MarkdownView, TFile } from 'obsidian';
 import { addAccount, removeAccount } from '../helpers/accounts';
 import { Authorities, describeCheck, publicKeyOf } from '../helpers/key-store';
 import { Publisher } from '../helpers/publisher';
-import { parsePrivateKey, SignedTransaction, transactionDigest } from '../helpers/steem-crypto';
 import { postRecord, SteemitClient, SteemitContent } from '../helpers/steemit-client';
 import SteemitPlugin from '../main';
 import { DEFAULT_SETTINGS } from '../settings';
@@ -25,9 +22,9 @@ vi.mock('obsidian', () => ({
   Setting: class {},
   MarkdownView: class {},
   Notice: class {
-    constructor(message: string | DocumentFragment) {
+    constructor(message: string | DocumentFragment, duration?: number) {
       if (typeof message === 'string') mockNotice(message);
-      else mockNotice(message.textContent, message);
+      else mockNotice(message.textContent, message, duration);
     }
   },
   stringifyYaml: (value: unknown) => `${JSON.stringify(value)}\n`,
@@ -60,7 +57,13 @@ const missingPost = {
   json_metadata: '',
 };
 
-async function importFrom(url: string, response: typeof post, username = 'tester') {
+async function importFrom(
+  url: string,
+  response: typeof post,
+  username = 'tester',
+  others: string[] = [],
+  record?: string,
+) {
   const getPost = vi.spyOn(SteemitClient.prototype, 'getPost').mockResolvedValue(response);
   const original = `---\nurl: ${url}\n---\nMy note`;
   const setValue = vi.fn();
@@ -71,8 +74,12 @@ async function importFrom(url: string, response: typeof post, username = 'tester
   };
   const plugin = new (SteemitPlugin as unknown as new () => SteemitPlugin)();
   Object.assign(plugin, {
-    app: { metadataCache: { getFileCache: () => ({ frontmatter: { url } }) } },
-    settings: { username },
+    app: {
+      metadataCache: {
+        getFileCache: () => ({ frontmatter: { url, ...(record && { 'steemit-record': record }) } }),
+      },
+    },
+    settings: { username, accounts: others.map(name => ({ name })) },
   });
   await plugin.scrapSteemit(view as unknown as MarkdownView, view.file);
   return { getPost, setValue };
@@ -97,11 +104,26 @@ describe('Import from URL', () => {
   it.each([
     ['renews the record for a post of the user', 'author', true],
     ['ignores spaces around the username', ' author ', true],
+    ['renews the record for a post of another listed account', 'tester', true, ['author']],
     ['writes no record for a post of someone else', 'tester', false],
-  ])('%s', async (_case, username, expected) => {
-    const { setValue } = await importFrom('https://steemit.com/@author/my-post', post, username);
+  ])('%s', async (_case, username, expected, others?: string[]) => {
+    const url = 'https://steemit.com/@author/my-post';
+    const { setValue } = await importFrom(url, post, username, others);
     const content = setValue.mock.calls[0][0] as string;
     expect(content.includes(postRecord(post))).toBe(expected);
+  });
+
+  it.each([
+    ['removes the old record for a post of someone else', ['second'], undefined],
+    ['replaces the old record for a post of a listed account', ['author'], postRecord(post)],
+  ])('%s', async (_case, others, expected) => {
+    const url = 'https://steemit.com/@author/my-post';
+    const old = 'second/other#0123456789abcdef';
+    const { setValue } = await importFrom(url, post, 'tester', others, old);
+    const [, yaml] = (setValue.mock.calls[0][0] as string).split('---\n');
+    const properties = JSON.parse(yaml) as Record<string, unknown>;
+    expect(properties).toMatchObject({ url, permlink: 'my-post' });
+    expect(properties['steemit-record']).toBe(expected);
   });
 
   it('leaves the note unchanged when the post does not exist', async () => {
@@ -119,48 +141,6 @@ describe('Import from URL', () => {
 });
 
 describe('Publishing', () => {
-  it('signs with the key from the Keychain, not with anything in data.json', async () => {
-    const key = randomWif();
-    const note = { category: 'kr', permlink: 'p', title: 't', body: 'b', tags: '' };
-    vi.spyOn(Publisher.prototype, 'generate').mockResolvedValue(note);
-    const plugin = new (SteemitPlugin as unknown as new () => SteemitPlugin)();
-    Object.assign(plugin, {
-      app: {
-        secretStorage: { getSecret: () => key, setSecret: vi.fn() },
-        loadLocalStorage: markerFor('tester', key, 'steemit-posting-key'),
-        metadataCache: { getFileCache: () => null },
-      },
-      settings: { username: 'tester', password: '', secretName: 'steemit-posting-key' },
-    });
-
-    await plugin.publishSteemit({} as TFile);
-    // Nothing is sent: `request` is a mock, which answers in place of the node.
-    const props = {
-      head_block_number: 1,
-      head_block_id: '00'.repeat(20),
-      time: '2026-01-01T00:00:00',
-    };
-    vi.mocked(request)
-      .mockReset()
-      .mockResolvedValueOnce(JSON.stringify({ result: props }))
-      .mockResolvedValueOnce(JSON.stringify({ result: { id: 'stub', expired: false } }));
-    await plugin.client?.publishPost(note, { rewardType: RewardType.DEFAULT });
-
-    const [, broadcast] = vi.mocked(request).mock.calls;
-    const { params } = JSON.parse((broadcast?.[0] as RequestUrlParam).body as string) as {
-      params: [string, string, SignedTransaction[]];
-    };
-    const { signatures, ...transaction } = params[2][0];
-    const compact = hexToBytes(signatures[0]);
-    // The header byte is the recovery number plus 31.
-    compact[0] -= 31;
-    const recovered = secp256k1.recoverPublicKey(compact, transactionDigest(transaction), {
-      prehash: false,
-    });
-    // The public key of the key in the Keychain.
-    expect(recovered).toEqual(secp256k1.getPublicKey(parsePrivateKey(key)));
-  });
-
   const note = { category: 'kr', permlink: 'p', title: 't', body: 'b', tags: 'a' };
 
   const notices = () => mockNotice.mock.calls.map(([text]) => text as string);
@@ -263,6 +243,16 @@ describe('Publishing', () => {
       'Post published successfully! Open post',
       expect.stringContaining('properties could not be updated'),
     ]);
+    const [text, message, duration] = mockNotice.mock.calls[1] as [
+      string,
+      DocumentFragment,
+      number,
+    ];
+    expect(text).toContain('published as "tester"');
+    const link = message.querySelector('a');
+    expect(link?.getAttribute('href')).toBe('https://steemit.com/@tester/p');
+    // Until it is clicked.
+    expect(duration).toBe(0);
   });
 
   describe('one at a time per note', () => {
@@ -366,7 +356,7 @@ describe('Open published post', () => {
         saveLocalStorage: () => undefined,
         metadataCache: { getFileCache: () => ({ frontmatter }) },
       },
-      loadData: async () => ({ username }),
+      loadData: async () => ({ username, accounts: [{ name: 'second' }] }),
       addCommand: (added: Command) => commands.push(added),
       addSettingTab: () => undefined,
     });
@@ -384,6 +374,21 @@ describe('Open published post', () => {
       ' tester ',
     ],
     ['a permlink that is a number', { permlink: 2026 }, '@tester/2026'],
+    [
+      'the permlink in the account of the note',
+      { permlink: 'p', 'steemit-record': 'second/p#0123456789abcdef' },
+      '@second/p',
+    ],
+    [
+      'the permlink in the account of the note, although it is not listed',
+      { permlink: 'p', 'steemit-record': 'former/p#0123456789abcdef', url: 'https://x.y/' },
+      '@former/p',
+    ],
+    [
+      'the url when it differs from the record',
+      { url: 'https://steemit.com/@other/q', 'steemit-record': 'second/p#0123456789abcdef' },
+      '@other/q',
+    ],
     [
       'the permlink, not a url of another site',
       { url: 'https://x.y/@a/b', permlink: 'p' },
@@ -460,7 +465,7 @@ describe('Checking the key before the publish window opens', () => {
     await publish();
     await publish();
     expect(open).toHaveBeenCalledTimes(2);
-    expect((open.mock.contexts[0] as SubmitConfirmModal).client.username).toBe('tester');
+    expect((open.mock.contexts[0] as SubmitConfirmModal).options.account).toBe('tester');
     expect(lookup.mock.calls).toEqual([['tester']]);
     expect(mockNotice).not.toHaveBeenCalled();
   });
@@ -527,7 +532,6 @@ describe('Checking the key before the publish window opens', () => {
     await publish();
 
     expect(open).not.toHaveBeenCalled();
-    expect(plugin.client).toBeUndefined();
     expect(mockNotice.mock.calls).toEqual([
       ['Error: The account settings changed. Run the command again.'],
     ]);

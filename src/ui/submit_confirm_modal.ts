@@ -9,9 +9,15 @@ import {
 
 import SteemitPlugin from '../main';
 import { RewardType, SteemitPost, SteemitPostOptions } from '../types';
-import CustomLoadingComponent from './loading_component';
+import { accountNames } from '../helpers/accounts';
 import { RewardTypeOptions } from '../helpers/constants';
-import { isRecordOf, postRecord, SteemitClient, SteemitContent } from '../helpers/steemit-client';
+import {
+  isRecordOf,
+  MyCommunity,
+  postRecord,
+  SteemitClient,
+  SteemitContent,
+} from '../helpers/steemit-client';
 import { postUrl } from '../helpers/utils';
 
 // A plain tag posts to the user's own blog, a community does not.
@@ -21,17 +27,50 @@ const categoryLabel = (category: string) =>
 const LOOKUP_DELAY = 400;
 const LOOKUP_TIMEOUT = 15 * 1000;
 
-/** What is known about the permlink in the window. */
-type Target =
+/** What the window needs to publish from an account. */
+export interface Connection {
+  /** What the user should know about the key. Empty when it is fine. */
+  message: string;
+  /** Signs with the checked key. Null when the account cannot publish. */
+  client: SteemitClient | null;
+  /** Whether the account is still listed and still has the checked key. */
+  isCurrent: () => boolean;
+}
+
+export interface PublishOptions {
+  /** The account that the window starts with. */
+  account: string;
+  /** The account that the note was published from, when that is known. */
+  noteAccount: string | null;
+  /** Whether the note still has the record and the account that the window was opened with. */
+  isNoteCurrent: () => boolean;
+  /** The connection of the first account, when it was made before the window opened. */
+  first?: Connection;
+  connect: (username: string) => Promise<Connection>;
+  onSubmit: (
+    client: SteemitClient,
+    post: SteemitPost,
+    postOptions: SteemitPostOptions,
+    existing?: SteemitContent,
+  ) => void;
+  warnings?: string[];
+  /** The note's property, which the user can change to anything. */
+  record?: unknown;
+}
+
+/** What is known about the permlink in the window, for the account in the window. */
+type Target = { account: string } & (
   | { kind: 'checking' }
   | { kind: 'unknown' }
   | { kind: 'comment' }
   | { kind: 'new' }
   // Published from this note before. The API can lag behind the chain, so it may still exist.
   | { kind: 'missing' }
-  | { kind: 'update'; existing: SteemitContent; edited: boolean };
+  | { kind: 'update'; existing: SteemitContent; edited: boolean }
+);
 
 const sameTarget = (a: Target, b: Target) => {
+  if (a.account !== b.account) return false;
   if (a.kind === 'update' && b.kind === 'update') {
     return (
       a.edited === b.edited &&
@@ -43,14 +82,33 @@ const sameTarget = (a: Target, b: Target) => {
 };
 
 export class SubmitConfirmModal extends Modal {
-  private target: Target = { kind: 'checking' };
+  private account: string;
+  /** Reads public data of the account. It has no key. */
+  private reader: SteemitClient;
+  /** Undefined while the key is checked. */
+  private connection?: Connection;
+  // Raised when an account is chosen and on close. An answer for an older number is dropped.
+  private accountId = 0;
+  private communities: MyCommunity[] = [];
+  /** Of all accounts chosen so far. */
+  private readonly communityTitles = new Map<string, string>();
+
+  private target: Target;
   // Raised by each lookup, each edit of the permlink and on close. An answer for an older number is dropped.
   private lookupId = 0;
   private lookupTimer?: number;
+  /** During the check before sending: what is sent has to be what the window shows. */
+  private locked = false;
+
+  private accountSetting?: Setting;
+  private accountDropdown?: DropdownComponent;
+  private accountStatusEl?: HTMLElement;
   private statusEl?: HTMLElement;
   private textInputs: TextComponent[] = [];
   private categoryDropdown?: DropdownComponent;
-  private categoryLocked = false;
+  /** The category that the window started with. It stays offered after another one is chosen. */
+  private readonly firstCategory: string;
+  private readonly categoryLocked: boolean;
   private rewardSetting?: Setting;
   private rewardDropdown?: DropdownComponent;
   private submitButton?: ButtonComponent;
@@ -61,19 +119,17 @@ export class SubmitConfirmModal extends Modal {
 
   constructor(
     readonly plugin: SteemitPlugin,
-    readonly client: SteemitClient,
     readonly postData: SteemitPost,
-    readonly callback: (
-      variables: SteemitPost,
-      postOptions: SteemitPostOptions,
-      existing?: SteemitContent,
-    ) => void,
-    readonly warnings: string[] = [],
-    /** The note's property, which the user can change to anything. */
-    readonly record?: unknown,
+    readonly options: PublishOptions,
   ) {
     super(plugin.app);
+    this.account = options.account;
+    this.reader = new SteemitClient(this.account);
+    this.target = { account: this.account, kind: 'checking' };
     this.initializePostOptions();
+    this.firstCategory = this.postData.category;
+    // 카테고리가 있으면 disabled
+    this.categoryLocked = !!(this.postData.category && this.postData.permlink);
   }
 
   // postOptions 초기화
@@ -83,28 +139,124 @@ export class SubmitConfirmModal extends Modal {
     this.postOptions.rewardType = this.plugin.settings?.rewardType || RewardType.DEFAULT;
   }
 
-  // 커뮤니티 카테고리를 가져온다.
-  async getCommunityCategories(category?: string) {
-    // The post goes to the current category, so it is always offered.
-    const current = category ? { [category]: categoryLabel(category) } : {};
-
-    try {
-      const myCommunities = await this.client.getMyCommunities();
-      const categoryOptions = myCommunities?.reduce<Record<string, string>>(
-        (acc, community) => ({ ...acc, [community.name]: community.title }),
-        {},
-      );
-
-      return {
-        '': 'My blog',
-        ...current,
-        ...categoryOptions,
+  /** Shows an account and checks everything for it. What the user typed or chose is kept. */
+  private async chooseAccount(account: string, first?: Connection) {
+    const id = ++this.accountId;
+    this.account = account;
+    this.reader = new SteemitClient(account);
+    this.communities = [];
+    this.connection = undefined;
+    const names = accountNames(this.plugin.settings);
+    const isListed = names.includes(account);
+    if (!isListed) {
+      const reason =
+        account === this.options.noteAccount
+          ? `This note was published as "${account}", which is not in the plugin settings.`
+          : `"${account}" is not in the plugin settings.`;
+      this.connection = {
+        message: `${reason} Add it there, or choose another account.`,
+        client: null,
+        isCurrent: () => false,
       };
+    }
+    this.showAccounts(names);
+    this.showCommunities(this.postData.category);
+    void this.refreshTarget();
+    if (!isListed) return;
+
+    void this.loadCommunities();
+    const connection = first ?? (await this.connect(account));
+    if (id !== this.accountId) return;
+    this.connection = connection;
+    this.render();
+  }
+
+  private async connect(account: string): Promise<Connection> {
+    try {
+      return await this.options.connect(account);
     } catch (error) {
       console.error(error);
-      new Notice('Error fetching community categories. Please check your settings.');
-      return { '': 'My blog', ...current };
+      const message = `The key of "${account}" could not be checked. Choose the account again, or check the plugin settings.`;
+      return { message, client: null, isCurrent: () => false };
     }
+  }
+
+  // 커뮤니티 카테고리를 가져온다.
+  private async loadCommunities() {
+    const id = this.accountId;
+    try {
+      const communities = (await this.reader.getMyCommunities()) ?? [];
+      if (id !== this.accountId) return;
+      this.communities = communities;
+      for (const { name, title } of communities) this.communityTitles.set(name, title);
+      this.showCommunities(this.categoryDropdown?.selectEl.value ?? '');
+    } catch (error) {
+      console.error(error);
+      if (id !== this.accountId) return;
+      new Notice('Error fetching community categories. Please check your settings.');
+    }
+  }
+
+  /** The post goes to the selected community, so it is always offered, also to a non-member. */
+  private showCommunities(selected: string) {
+    const dropdown = this.categoryDropdown;
+    if (!dropdown) return;
+    const joined = this.communities.map(({ name }) => name);
+    const { options } = dropdown.selectEl;
+    const offered = Array.from(options, option => `${option.value} ${option.text}`);
+    const label = (name: string) =>
+      name ? (this.communityTitles.get(name) ?? categoryLabel(name)) : 'My blog';
+    const values = [
+      ...new Set(['', this.firstCategory, this.postData.category, selected, ...joined]),
+    ];
+    if (offered.join('\n') !== values.map(value => `${value} ${label(value)}`).join('\n')) {
+      dropdown.selectEl.empty();
+      for (const value of values) dropdown.addOption(value, label(value));
+    }
+    dropdown.setValue(selected);
+  }
+
+  private showAccounts(names: string[]) {
+    const setting = this.accountSetting;
+    if (!setting) return;
+    if (!this.accountDropdown) {
+      setting.controlEl.empty();
+      if (!names.some(name => name !== this.account)) {
+        setting.controlEl.createEl('span', { text: this.account });
+        return;
+      }
+      setting.addDropdown(cb => {
+        this.accountDropdown = cb;
+        cb.onChange(value => {
+          if (!this.locked) void this.chooseAccount(value);
+        });
+      });
+    }
+    const { accountDropdown } = this;
+    accountDropdown?.selectEl.empty();
+    for (const name of new Set([...names, this.account])) accountDropdown?.addOption(name, name);
+    accountDropdown?.setValue(this.account);
+  }
+
+  private get isOtherAccount() {
+    const { noteAccount } = this.options;
+    return noteAccount !== null && noteAccount !== this.account;
+  }
+
+  private showAccountStatus() {
+    const el = this.accountStatusEl;
+    if (!el) return;
+    const { account, connection } = this;
+    const { noteAccount } = this.options;
+    const texts = connection?.message ? [connection.message] : [];
+    if (this.isOtherAccount) {
+      texts.push(
+        `This note was published as "${noteAccount}". Publishing as "${account}" creates or changes a post of "${account}". The post of "${noteAccount}" stays as it is.`,
+      );
+    }
+    el.empty();
+    el.toggleClass('steem-plugin__warning', texts.length > 0);
+    for (const text of texts) el.createEl('p', { text });
   }
 
   validateRequiredFields() {
@@ -121,66 +273,92 @@ export class SubmitConfirmModal extends Modal {
 
   /** Never fails: whatever goes wrong, the user is told that the check did not work. */
   private async lookUp(post: SteemitPost): Promise<Target> {
+    const { account, reader } = this;
     let timer: number | undefined;
     try {
       const existing = await Promise.race([
-        this.client.findPost(post.permlink),
+        reader.findPost(post.permlink),
         new Promise<never>((_, reject) => {
           timer = window.setTimeout(() => reject(new Error('Lookup timed out.')), LOOKUP_TIMEOUT);
         }),
       ]);
 
-      const record = typeof this.record === 'string' ? this.record : undefined;
-      const recorded = isRecordOf(record, this.client.username, post.permlink);
-      if (!existing) return { kind: recorded ? 'missing' : 'new' };
-      if (existing.parent_author) return { kind: 'comment' };
+      const { record: property } = this.options;
+      const record = typeof property === 'string' ? property : undefined;
+      const recorded = isRecordOf(record, account, post.permlink);
+      if (!existing) return { account, kind: recorded ? 'missing' : 'new' };
+      if (existing.parent_author) return { account, kind: 'comment' };
 
       // Nothing is lost when Steemit already has what is about to be sent.
       const current = postRecord(existing);
-      const next = postRecord(this.client.createCommentOperation(post, existing));
+      const next = postRecord(reader.createCommentOperation(post, existing));
       const edited = recorded && current !== record && current !== next;
-      return { kind: 'update', existing, edited };
+      return { account, kind: 'update', existing, edited };
     } catch (error) {
       console.warn(error);
-      return { kind: 'unknown' };
+      return { account, kind: 'unknown' };
     } finally {
       window.clearTimeout(timer);
     }
   }
 
+  /** Whether the account in the window cannot publish. */
+  private get isBlocked() {
+    return !!this.connection && !this.connection.client;
+  }
+
   /** Shows what the permlink stands for now. */
   async refreshTarget() {
+    const { account } = this;
     const id = ++this.lookupId;
-    this.showTarget({ kind: 'checking' });
-    const target: Target = this.postData.permlink
-      ? await this.lookUp({ ...this.postData })
-      : { kind: 'new' };
+    window.clearTimeout(this.lookupTimer);
+    this.showTarget({ account, kind: 'checking' });
+    const target: Target =
+      this.postData.permlink && !this.isBlocked
+        ? await this.lookUp({ ...this.postData })
+        : { account, kind: 'new' };
     if (id === this.lookupId) this.showTarget(target);
   }
 
   private changePermlink(permlink: string) {
     this.postData.permlink = permlink;
     this.lookupId++;
-    this.showTarget({ kind: 'checking' });
+    this.showTarget({ account: this.account, kind: 'checking' });
     window.clearTimeout(this.lookupTimer);
     this.lookupTimer = window.setTimeout(() => void this.refreshTarget(), LOOKUP_DELAY);
   }
 
   async handleSubmit() {
-    const shown = this.target;
+    const { target: shown, account, connection } = this;
     // While checking, which also covers a second click.
-    if (shown.kind === 'checking' || shown.kind === 'comment') return;
+    if (!connection?.client || shown.kind === 'checking' || shown.kind === 'comment') return;
     if (!this.validateRequiredFields()) return;
 
     // Looked up again, because the post may have changed while the window was open.
     const id = ++this.lookupId;
     const post = { ...this.postData };
     const postOptions = { ...this.postOptions };
-    this.showTarget({ kind: 'checking' }, true);
+    this.showTarget({ account, kind: 'checking' }, true);
     const target = await this.lookUp(post);
     if (id !== this.lookupId) return;
 
-    if (!sameTarget(shown, target)) {
+    // The note and the settings can be synced while the window is open.
+    if (!this.options.isNoteCurrent()) {
+      this.showTarget(target);
+      new Notice(
+        'Nothing was sent, because the note was published or its account was changed while this window was open. Close the window and run the command again.',
+      );
+      return;
+    }
+    if (!connection.isCurrent()) {
+      new Notice(
+        `Nothing was sent, because "${account}" or its key was changed in the settings. Please read the window again.`,
+      );
+      void this.chooseAccount(account);
+      return;
+    }
+
+    if (!sameTarget(shown, target) || connection.client.username !== target.account) {
       this.showTarget(target);
       new Notice('Nothing was sent, because the check gave a new result. Please read it again.');
       return;
@@ -189,11 +367,11 @@ export class SubmitConfirmModal extends Modal {
     try {
       if (target.kind === 'update') {
         post.category = target.existing.parent_permlink || target.existing.category;
-        this.callback(post, postOptions, target.existing);
+        this.options.onSubmit(connection.client, post, postOptions, target.existing);
       } else {
         // The rewards are sent even if the post may exist. A new post would be paid out against the
         // user's choice without them, and the chain refuses the whole edit if it does not allow them.
-        this.callback(post, postOptions);
+        this.options.onSubmit(connection.client, post, postOptions);
       }
       this.close();
     } catch (error) {
@@ -203,26 +381,35 @@ export class SubmitConfirmModal extends Modal {
     }
   }
 
-  /** `locked` is for the check before sending: what is sent has to be what the window shows. */
   private showTarget(target: Target, locked = false) {
     this.target = target;
-    this.showStatus(target);
+    this.locked = locked;
+    this.render();
+  }
 
+  private render() {
+    const { connection, isBlocked, locked } = this;
+    // Nothing is known, or needed, about the posts of an account that cannot publish.
+    const target: Target = isBlocked ? { account: this.account, kind: 'new' } : this.target;
     const updating = target.kind === 'update';
-    const busy = target.kind === 'checking';
+    const busy = !connection || target.kind === 'checking';
+    this.showAccountStatus();
+    this.showStatus(target);
     this.titleEl.setText(updating ? 'Update post on Steemit' : 'Publish to Steemit');
 
     const careful =
-      this.warnings.length > 0 ||
+      !!this.options.warnings?.length ||
+      this.isOtherAccount ||
       target.kind === 'unknown' ||
       target.kind === 'missing' ||
       (updating && target.edited);
     const action = updating ? 'Update' : 'Publish';
     this.submitButton
       ?.setButtonText(busy ? 'Checking...' : careful ? `${action} anyway` : action)
-      .setDisabled(busy || target.kind === 'comment');
+      .setDisabled(busy || isBlocked || target.kind === 'comment');
 
     for (const input of this.textInputs) input.setDisabled(locked);
+    this.accountDropdown?.setDisabled(locked);
     if (locked) {
       this.rewardDropdown?.setDisabled(true);
       this.categoryDropdown?.setDisabled(true);
@@ -235,22 +422,28 @@ export class SubmitConfirmModal extends Modal {
     // Left blank for an update: the user's own choice would look like that of the post.
     this.rewardDropdown?.setValue(updating ? '' : this.postOptions.rewardType);
 
-    const category = updating
-      ? target.existing.parent_permlink || target.existing.category
-      : this.postData.category;
-    const dropdown = this.categoryDropdown;
-    if (!dropdown) return;
-    if (!Array.from(dropdown.selectEl.options).some(option => option.value === category)) {
-      dropdown.addOption(category, categoryLabel(category));
-    }
-    dropdown.setValue(category).setDisabled(updating || this.categoryLocked);
+    this.showCommunities(
+      updating
+        ? target.existing.parent_permlink || target.existing.category
+        : this.postData.category,
+    );
+    this.categoryDropdown?.setDisabled(updating || this.categoryLocked);
   }
 
   private showStatus(target: Target) {
     const el = this.statusEl;
     if (!el) return;
     el.empty();
-    el.toggleClass('steem-plugin__warning', target.kind !== 'checking' && target.kind !== 'new');
+    const checkingKey = !this.connection && target.kind !== 'checking';
+    el.toggleClass(
+      'steem-plugin__warning',
+      !checkingKey && target.kind !== 'checking' && target.kind !== 'new',
+    );
+    if (this.isBlocked) return;
+    if (checkingKey) {
+      el.createEl('p', { text: 'Checking the posting key...' });
+      return;
+    }
 
     switch (target.kind) {
       case 'checking':
@@ -291,28 +484,29 @@ export class SubmitConfirmModal extends Modal {
     }
   }
 
-  private createWarning(contentEl: HTMLElement) {
+  private createWarning(contentEl: HTMLElement, texts: string[]) {
     const warning = contentEl.createDiv({ cls: 'steem-plugin__warning' });
     warning.createEl('p', { text: 'This post may include private text:' });
     const list = warning.createEl('ul');
-    for (const text of this.warnings) list.createEl('li', { text });
+    for (const text of texts) list.createEl('li', { text });
   }
 
-  createUI(contentEl: HTMLElement, communityCategories: Record<string, string>) {
-    if (this.warnings.length) this.createWarning(contentEl);
+  private createUI(contentEl: HTMLElement) {
+    const { warnings } = this.options;
+    if (warnings?.length) this.createWarning(contentEl, warnings);
 
-    // get my community categories
+    this.accountSetting = new Setting(contentEl).setName('Account').setClass('no-border');
+    this.accountStatusEl = contentEl.createDiv({
+      cls: 'steem-plugin__status',
+      attr: { 'aria-live': 'polite' },
+    });
+
     new Setting(contentEl)
       .setName('Community')
       .setClass('no-border')
       .addDropdown(cb => {
         this.categoryDropdown = cb;
-        cb.addOptions(communityCategories);
-        cb.setValue(this.postData.category);
         cb.onChange(value => (this.postData.category = value));
-
-        // 카테고리가 있으면 disabled
-        this.categoryLocked = !!(this.postData.category && this.postData.permlink);
         cb.setDisabled(this.categoryLocked);
       });
 
@@ -373,26 +567,22 @@ export class SubmitConfirmModal extends Modal {
       });
   }
 
-  async onOpen() {
-    // Modal.setTitle()은 Obsidian 1.5.1부터 지원하므로 titleEl을 사용한다.
-    this.titleEl.setText('Publish to Steemit');
+  open() {
+    super.open();
+    // Obsidian focuses the first field, where a stray key press would choose another account.
+    this.titleEl.setAttribute('tabindex', '-1');
+    this.titleEl.focus();
+  }
+
+  onOpen() {
     const { contentEl } = this;
     contentEl.classList?.add('steem-plugin');
-
-    const loading = CustomLoadingComponent(contentEl);
-    try {
-      const communityCategories = await this.getCommunityCategories(this.postData.category);
-      this.createUI(contentEl, communityCategories);
-      void this.refreshTarget();
-    } catch (error) {
-      console.error('UI creation errors:', error);
-      new Notice('An error occurred while generating the UI. Please check the console.');
-    } finally {
-      loading.remove();
-    }
+    this.createUI(contentEl);
+    void this.chooseAccount(this.account, this.options.first);
   }
 
   onClose() {
+    this.accountId++;
     this.lookupId++;
     window.clearTimeout(this.lookupTimer);
     const { contentEl } = this;
