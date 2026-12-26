@@ -23,6 +23,7 @@ Version 0.7.0, checked on 2026-12-26. Community plugin by anpigon, MIT license. 
 - It is kept on this device. Add it on each device you publish from.
 - Only a posting key is accepted. Never enter your master password, active key or owner key.
 - Coming from an older version: the key in the settings file is checked, copied to the Keychain, and removed from the file after a restart. Copies may remain in backups, sync history or git. If your vault was ever public or shared, change your posting key.
+- This website uses Google Analytics for visit statistics. What a visitor types in the demo is not sent. This is about the website, not the plugin.
 
 ## Questions
 - Which key do I enter? Your private posting key. Not your master password, active key or owner key. The plugin compares a key you enter with your account’s public keys and saves only a posting key.
@@ -36,7 +37,7 @@ Version 0.7.0, checked on 2026-12-26. Community plugin by anpigon, MIT license. 
 - How do I write tags? At least one is required. Separate them with spaces or commas, or use a list property.
 - Can I import a post? Yes. Put an address such as https://steemit.com/@author/permlink in the note’s url property and run “Import from URL”. It replaces the note’s content, so use a new note. If there is no such post, the note is left as it was.
 - I used an older version. What changes? Your key is checked and moved to the Keychain, then removed from the settings file after you restart Obsidian. On your other devices you enter it again. If your vault was ever public or shared, change your posting key.
-- What does it send, and what does it cost? It is free and open source under the MIT license and collects no telemetry. It talks to api.steemit.com to list your communities, check your key, look for a post you already have with the same permlink, publish and import. A link to the plugin is added to the end of each post.
+- What does it send, and what does it cost? The plugin is free and open source under the MIT license. The plugin collects no telemetry. It talks to api.steemit.com to list your communities, check your key, look for a post you already have with the same permlink, publish and import. A link to the plugin is added to the end of each post.
 - Is this an official Obsidian product? No. It is a community plugin made by anpigon.
 
 ## Links

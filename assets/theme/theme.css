@@ -236,7 +236,8 @@ main>.end{text-align:center;overflow:hidden;padding-block:clamp(90px,12vw,170px)
 .end .btn{margin:34px 14px 0 0;min-height:64px;padding-inline:40px;font-size:1.15rem;box-shadow:0 0 0 8px color-mix(in srgb,var(--lamp) 18%,transparent),0 0 60px var(--lamp)}
 .end .btn-link{text-shadow:0 0 10px var(--bg),0 0 6px var(--bg)}
 footer{border-top:1px solid var(--line)}
-.footer-note,.footer-version{color:var(--muted)}
+.footer-note,.footer-version,.footer-analytics{color:var(--muted)}
+.footer-analytics{grid-column:1/-1}
 
 @media (max-width:1000px){
   .app{grid-template-columns:44px minmax(0,1fr)}

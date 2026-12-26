@@ -43,7 +43,7 @@ function demo(root) {
     if (next === 0) Object.entries(initial).forEach(([n, v]) => (field(n).value = v));
     show(next);
   });
-  root.querySelector('form').addEventListener('submit', event => event.preventDefault());
+  // The fields are in no form element, so that no analytics script can report form events.
   show(0, false);
 
   // Step 3: the words go into the ring. Step 4: only what left the ring travels on.
