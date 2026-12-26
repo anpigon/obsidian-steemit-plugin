@@ -130,8 +130,10 @@ export function obsidianUi(notice: (message: string) => void) {
   }
   return {
     Modal: class {
+      modalEl = document.createElement('div');
       titleEl = document.createElement('div');
       contentEl = document.createElement('div');
+      constructor(readonly app: object) {}
       onOpen() {}
       onClose() {}
       open() {
@@ -142,6 +144,11 @@ export function obsidianUi(notice: (message: string) => void) {
       }
     },
     Setting,
+    Component: class {
+      load() {}
+      unload() {}
+    },
+    MarkdownRenderer: { render: vi.fn() },
     Notice: class {
       constructor(message: string | DocumentFragment) {
         const text = typeof message === 'string' ? message : (message.textContent ?? '');

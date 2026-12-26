@@ -9,10 +9,10 @@ import {
 } from 'obsidian';
 
 import SteemitPlugin from '../main';
-import { RewardType, SteemitPost, SteemitPostOptions } from '../types';
+import { RewardType, SteemitJsonMetadata, SteemitPost, SteemitPostOptions } from '../types';
 import { accountNames } from '../helpers/accounts';
 import { RewardTypeOptions } from '../helpers/constants';
-import { bodyWithImages, PostImages } from '../helpers/images';
+import { bodyWithImages, ListedImage, PostImages } from '../helpers/images';
 import {
   isRecordOf,
   MyCommunity,
@@ -21,6 +21,7 @@ import {
   SteemitContent,
 } from '../helpers/steemit-client';
 import { postUrl } from '../helpers/utils';
+import { PreviewModal, showSkipped, showWarnings } from './preview_modal';
 
 // A plain tag posts to the user's own blog, a community does not.
 const categoryLabel = (category: string) =>
@@ -59,6 +60,8 @@ export interface PublishOptions {
   images?: PostImages;
   /** The text of the note at this moment. Needed when there are images. */
   readNote?: () => Promise<string>;
+  /** The path of the note. */
+  path?: string;
   /** The note's property, which the user can change to anything. */
   record?: unknown;
 }
@@ -120,6 +123,7 @@ export class SubmitConfirmModal extends Modal {
   private imagesToggle?: ToggleComponent;
   private imagesEl?: HTMLElement;
   private submitButton?: ButtonComponent;
+  private preview?: PreviewModal;
 
   /** Whether the user wants the images of the note to be uploaded. */
   private withImages = true;
@@ -293,6 +297,55 @@ export class SubmitConfirmModal extends Modal {
    */
   private withKnownImages(post: SteemitPost): SteemitPost {
     return this.images ? { ...post, body: bodyWithImages(this.images.parts) } : post;
+  }
+
+  /** Shows what would be sent now. It changes nothing in this window and starts no check. */
+  private openPreview(button: HTMLElement) {
+    const { images, target, options } = this;
+    const existing = target.kind === 'update' ? target.existing : undefined;
+    const category = this.fixedCategory(target) ?? this.postData.category;
+    const create = (addressOf: (image: ListedImage) => string) => {
+      const body = images ? bodyWithImages(images.parts, addressOf) : this.postData.body;
+      return this.reader.createCommentOperation({ ...this.postData, category, body }, existing);
+    };
+    const post = create(({ path }) => `⟨address of ${path}⟩`);
+    const community = this.communityTitles.get(post.parent_permlink);
+
+    this.preview = new PreviewModal(
+      this.app,
+      {
+        title: post.title,
+        tags: (JSON.parse(post.json_metadata) as SteemitJsonMetadata).tags ?? [],
+        category: community
+          ? `${community} (${post.parent_permlink})`
+          : categoryLabel(post.parent_permlink),
+        isChecking: target.kind === 'checking',
+        source: post.body,
+        unknown:
+          images?.parts.filter(part => typeof part !== 'string' && !part.image.url).length ?? 0,
+        toRender: create(({ path }) => this.vaultAddress(path)).body,
+        warnings: options.warnings ?? [],
+        skipped: [
+          ...(images ? [] : (options.images?.listed ?? [])).map(({ path }) => ({
+            path,
+            reason: '"Upload images" is off',
+          })),
+          ...(options.images?.skipped ?? []),
+        ],
+      },
+      options.path ?? '',
+      () => {
+        this.preview = undefined;
+        button.focus();
+      },
+    );
+    this.preview.open();
+  }
+
+  /** An address that shows an image of the vault on this device. */
+  private vaultAddress(path: string) {
+    const file = this.app.vault.getFileByPath(path);
+    return file ? `<${this.app.vault.getResourcePath(file)}>` : '';
   }
 
   /** Never fails: whatever goes wrong, the user is told that the check did not work. */
@@ -538,13 +591,6 @@ export class SubmitConfirmModal extends Modal {
     }
   }
 
-  private createWarning(contentEl: HTMLElement, texts: string[]) {
-    const warning = contentEl.createDiv({ cls: 'steem-plugin__warning' });
-    warning.createEl('p', { text: 'This post may include private text:' });
-    const list = warning.createEl('ul');
-    for (const text of texts) list.createEl('li', { text });
-  }
-
   private createImages(contentEl: HTMLElement, { listed, skipped }: PostImages) {
     if (listed.length) {
       new Setting(contentEl).setName('Upload images').addToggle(cb => {
@@ -561,12 +607,7 @@ export class SubmitConfirmModal extends Modal {
       this.imagesEl = contentEl.createDiv({ cls: 'steem-plugin__images' });
       this.showImages(listed);
     }
-    if (skipped.length) {
-      const el = contentEl.createDiv({ cls: 'steem-plugin__images' });
-      el.createEl('p', { text: 'These images are not uploaded, so the post will not show them:' });
-      const list = el.createEl('ul');
-      for (const { path, reason } of skipped) list.createEl('li', { text: `${path} (${reason})` });
-    }
+    showSkipped(contentEl, skipped);
   }
 
   private showImages(listed: PostImages['listed']) {
@@ -595,8 +636,7 @@ export class SubmitConfirmModal extends Modal {
   }
 
   private createUI(contentEl: HTMLElement) {
-    const { warnings } = this.options;
-    if (warnings?.length) this.createWarning(contentEl, warnings);
+    showWarnings(contentEl, this.options.warnings ?? []);
 
     this.accountSetting = new Setting(contentEl).setName('Account').setClass('no-border');
     this.accountStatusEl = contentEl.createDiv({
@@ -661,6 +701,10 @@ export class SubmitConfirmModal extends Modal {
     // buttons
     new Setting(contentEl)
       .addButton(btn => {
+        btn.setButtonText('Preview');
+        btn.onClick(() => this.openPreview(btn.buttonEl));
+      })
+      .addButton(btn => {
         btn.setButtonText('Cancel');
         btn.onClick(() => this.close());
       })
@@ -689,6 +733,7 @@ export class SubmitConfirmModal extends Modal {
     this.accountId++;
     this.lookupId++;
     window.clearTimeout(this.lookupTimer);
+    this.preview?.close();
     const { contentEl } = this;
     contentEl.empty();
   }

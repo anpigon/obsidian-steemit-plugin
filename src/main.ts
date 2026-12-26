@@ -12,6 +12,7 @@ import { bodyWithImages } from './helpers/images';
 import { describeCheck, KeyStore } from './helpers/key-store';
 import { accountOf, noteAccount } from './helpers/note-account';
 import { Publisher } from './helpers/publisher';
+import { FIRST, takePost } from './helpers/render-post';
 import { postRecord, recordUrl, SteemitClient, SteemitContent } from './helpers/steemit-client';
 import {
   applyPostFrontMatter,
@@ -61,6 +62,7 @@ export default class SteemitPlugin extends Plugin {
 
   async onload() {
     await this.loadSettings();
+    this.registerMarkdownPostProcessor(takePost, FIRST);
 
     this.addCommand({
       id: 'publish',
@@ -372,6 +374,7 @@ export default class SteemitPlugin extends Plugin {
         warnings: publisher.warnings,
         images: publisher.images,
         readNote: () => this.readNote(file),
+        path: file.path,
       }).open();
     } catch (e) {
       new Notice(String(e));

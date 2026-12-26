@@ -109,7 +109,9 @@ export function namesFile(alt: string, path: string) {
 }
 
 /** The text of the post with the addresses of the images, as far as they are known. */
-export const bodyWithImages = (parts: BodyPart[]) =>
+export const bodyWithImages = (parts: BodyPart[], unknown = (_image: ListedImage) => '') =>
   parts
-    .map(part => (typeof part === 'string' ? part : `![${part.alt}](${part.image.url ?? ''})`))
+    .map(part =>
+      typeof part === 'string' ? part : `![${part.alt}](${part.image.url ?? unknown(part.image)})`,
+    )
     .join('');

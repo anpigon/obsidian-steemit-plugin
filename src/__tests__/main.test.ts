@@ -359,6 +359,7 @@ describe('Open published post', () => {
       loadData: async () => ({ username, accounts: [{ name: 'second' }] }),
       addCommand: (added: Command) => commands.push(added),
       addSettingTab: () => undefined,
+      registerMarkdownPostProcessor: () => undefined,
     });
     await plugin.onload();
     return commands.find(({ id }) => id === 'open-published-post')?.checkCallback;

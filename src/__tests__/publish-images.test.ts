@@ -1,11 +1,21 @@
 import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { concatBytes, hexToBytes, utf8ToBytes } from '@noble/hashes/utils.js';
-import { MarkdownView, request, requestUrl, RequestUrlParam, TFile } from 'obsidian';
+import {
+  MarkdownPostProcessorContext,
+  MarkdownRenderer,
+  MarkdownView,
+  request,
+  requestUrl,
+  RequestUrlParam,
+  TFile,
+} from 'obsidian';
 import { ImageUrls } from '../helpers/image-upload';
 import { publicKeyOf } from '../helpers/key-store';
+import { takePost } from '../helpers/render-post';
 import { CommentOperation, parsePrivateKey, SignedTransaction } from '../helpers/steem-crypto';
 import SteemitPlugin from '../main';
+import { PreviewModal } from '../ui/preview_modal';
 import { SubmitConfirmModal } from '../ui/submit_confirm_modal';
 import { addObsidianDom } from './helpers/dom';
 import { GPS, located, pngOf, types } from './helpers/images';
@@ -79,6 +89,7 @@ async function setup(body: string, files: Record<string, string | Uint8Array> = 
           return body;
         },
         getMarkdownFiles: () => [],
+        getResourcePath: ({ path }: TFile) => `app://id/${path}?1`,
         getFileByPath: (path: string) => vault.get(path) ?? null,
         readBinary: async (file: { content: string | Uint8Array }) => {
           if (file.content === 'locked') throw new Error('EBUSY');
@@ -213,6 +224,29 @@ async function setup(body: string, files: Record<string, string | Uint8Array> = 
     text: () => windows[0].contentEl.textContent ?? '',
     items: () => Array.from(windows[0].contentEl.querySelectorAll('li'), li => li.textContent),
     button: () => el<HTMLButtonElement>('.mod-cta').textContent,
+    /** Opens the preview, reads both views and closes it. */
+    preview: async () => {
+      const opened = vi.spyOn(PreviewModal.prototype, 'onOpen');
+      const press = (parent: HTMLElement, name: string) =>
+        Array.from(parent.querySelectorAll('button'))
+          .find(({ textContent }) => textContent === name)
+          ?.click();
+      press(windows[0].contentEl, 'Preview');
+      const modal = opened.mock.contexts.at(-1) as PreviewModal;
+      const render = vi.mocked(MarkdownRenderer.render).mockReset();
+      render.mockImplementation(async (_app, text, el) => {
+        el.append(text);
+        void takePost(el, {} as MarkdownPostProcessorContext);
+      });
+      const source = modal.contentEl.querySelector('pre')?.textContent ?? '';
+      const text = modal.contentEl.textContent ?? '';
+      press(modal.contentEl, 'Rendered');
+      await new Promise(resolve => setTimeout(resolve, 60));
+      await settle();
+      const rendered = modal.contentEl.querySelector('.markdown-rendered')?.textContent;
+      modal.close();
+      return { source, text, rendered };
+    },
     toggle: () => el<HTMLInputElement>('[data-name="Upload images"] input'),
     turnOff: async () => {
       const toggle = el<HTMLInputElement>('[data-name="Upload images"] input');
@@ -749,5 +783,63 @@ describe('publishing again', () => {
     await t.publish();
     expect(t.contents()).toEqual(['A', 'A2']);
     expect(bodyOf(t.posts[1])).toBe('![](https://host/A2)');
+  });
+});
+
+describe('the preview', () => {
+  const body = 'x ![[a.png|My cat]] %% no %% ![[a.png]] ![[b.png]] ![[v.svg]]';
+  const files = { 'a.png': 'A', 'b.png': 'B', 'v.svg': '<svg/>' };
+
+  it('shows a placeholder for each address, and sends and uploads nothing', async () => {
+    const t = await setup(body, files);
+    await t.open();
+    const calls = vi.mocked(request).mock.calls.length;
+    const { source, text, rendered } = await t.preview();
+
+    expect(source.split('\n\n<center>')[0]).toBe(
+      'x ![My cat](⟨address of a.png⟩)  ![](⟨address of a.png⟩) ![](⟨address of b.png⟩) ![[v.svg]]',
+    );
+    expect(text).toContain('3 addresses are not known yet');
+    expect(text).toContain('v.svg (');
+    expect(rendered?.split('\n\n<center>')[0]).toBe(
+      'x ![My cat](<app://id/a.png?1>)  ![](<app://id/a.png?1>) ![](<app://id/b.png?1>) ![[v.svg]]',
+    );
+    expect(request).toHaveBeenCalledTimes(calls);
+    expect(requestUrl).not.toHaveBeenCalled();
+    expect(t.posts).toEqual([]);
+
+    await t.press();
+    expect(t.posts[0].body).toBe(
+      source.replace(
+        /⟨address of (.)\.png⟩/g,
+        (_, name: string) => `https://host/${name.toUpperCase()}`,
+      ),
+    );
+  });
+
+  it('is what an update sends, with the addresses that are known', async () => {
+    const t = await setup(body, files);
+    await t.publish();
+    t.setBody(`${body} more`);
+    await t.open();
+    const { source, text, rendered } = await t.preview();
+    expect(source).toContain('![My cat](https://host/A)');
+    expect(rendered).toBe(source);
+    expect(text).toContain('exactly the text that is sent');
+    await t.press();
+    expect(t.posts).toHaveLength(2);
+    expect(t.posts[1].body).toBe(source);
+  });
+
+  it('is what is sent when nothing is uploaded', async () => {
+    const t = await setup(body, files);
+    await t.open();
+    await t.turnOff();
+    const { source, text } = await t.preview();
+    expect(source).toContain('![[a.png|My cat]]');
+    expect(text).toContain('a.png ("Upload images" is off)');
+    await t.press();
+    expect(t.posts[0].body).toBe(source);
+    expect(t.uploads).toEqual([]);
   });
 });

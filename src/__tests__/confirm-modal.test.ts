@@ -1,8 +1,14 @@
+import { MarkdownPostProcessorContext, MarkdownRenderer, request } from 'obsidian';
+import { DEFAULT_FOOTER } from '../helpers/constants';
+import { takePost } from '../helpers/render-post';
+import { CommentOperation, SignedTransaction } from '../helpers/steem-crypto';
 import { MyCommunity, postRecord, SteemitClient, SteemitContent } from '../helpers/steemit-client';
 import type SteemitPlugin from '../main';
 import { RewardType, SteemitPost } from '../types';
+import { PreviewModal } from '../ui/preview_modal';
 import { Connection, PublishOptions, SubmitConfirmModal } from '../ui/submit_confirm_modal';
 import { addObsidianDom } from './helpers/dom';
+import { randomWif } from './helpers/wif';
 
 const mockNotice = vi.hoisted(() => vi.fn());
 
@@ -112,6 +118,25 @@ async function open(
   };
 }
 
+/** Presses "Preview" and returns the window that opens. */
+function openPreview(modal: SubmitConfirmModal) {
+  const opened = vi.spyOn(PreviewModal.prototype, 'onOpen');
+  const buttons = Array.from(modal.contentEl.querySelectorAll('button'));
+  const button = buttons.find(({ textContent }) => textContent === 'Preview')!;
+  button.click();
+  const preview = opened.mock.contexts.at(-1) as PreviewModal;
+  return {
+    preview,
+    button,
+    text: () => preview.contentEl.textContent ?? '',
+    source: () => preview.contentEl.querySelector('pre')?.textContent,
+    press: (name: string) =>
+      Array.from(preview.contentEl.querySelectorAll('button'))
+        .find(({ textContent }) => textContent === name)
+        ?.click(),
+  };
+}
+
 /** Promises that the test settles, by name, in the order it wants. */
 function later<T>() {
   const answers: Record<string, (value: T) => void> = {};
@@ -126,6 +151,18 @@ beforeEach(() => {
 });
 
 afterEach(() => void vi.useRealTimers());
+
+const onSteemit = (changes: Partial<SteemitContent> = {}): SteemitContent => ({
+  author: 'tester',
+  permlink: 'p',
+  category: 'hive-9',
+  parent_author: '',
+  parent_permlink: 'hive-9',
+  title: 'Old title',
+  body: 'Old body',
+  json_metadata: '{"tags":["x"]}',
+  ...changes,
+});
 
 describe('community options', () => {
   const failing = async () => {
@@ -161,18 +198,6 @@ describe('community options', () => {
 });
 
 describe('new post or update', () => {
-  const onSteemit = (changes: Partial<SteemitContent> = {}): SteemitContent => ({
-    author: 'tester',
-    permlink: 'p',
-    category: 'hive-9',
-    parent_author: '',
-    parent_permlink: 'hive-9',
-    title: 'Old title',
-    body: 'Old body',
-    json_metadata: '{"tags":["x"]}',
-    ...changes,
-  });
-
   it('publishes a new post with the chosen category and rewards', async () => {
     const { button, status, select, sent, modal } = await open(null);
     expect(modal.titleEl.textContent).toBe('Publish to Steemit');
@@ -976,5 +1001,134 @@ describe('the account', () => {
     await settle();
     await modal.handleSubmit();
     expect(onSubmit).not.toHaveBeenCalled();
+  });
+});
+
+describe('the preview', () => {
+  const body = 'b \ud800 \b c';
+
+  it.each([
+    ['a new post', null, 'b'],
+    ['a text with characters that are not sent', null, body],
+    ['a text that has the footer', null, `b\n\n${DEFAULT_FOOTER}\nmore`],
+    ['an update', onSteemit(), body],
+  ])('shows exactly what is sent for %s', async (_case, existing, text) => {
+    vi.mocked(request).mockReset();
+    const { modal, onSubmit } = await open(existing, { post: { body: text } });
+    const source = openPreview(modal).source();
+
+    await modal.handleSubmit();
+    const [client, ...args] = onSubmit.mock.calls[0];
+    const node = {
+      head_block_number: 1,
+      head_block_id: '00'.repeat(20),
+      time: '2026-01-01T00:00:00',
+      id: 'stub',
+      expired: false,
+    };
+    vi.mocked(request).mockResolvedValue(JSON.stringify({ result: node }));
+    const signing = new SteemitClient(client.username, randomWif());
+    await signing.publishPost(args[0], args[1], args[2]);
+    const calls = vi.mocked(request).mock.calls.map(([call]) => (call as { body: string }).body);
+    const { params } = JSON.parse(calls.at(-1)!) as { params: unknown[] };
+    const [transaction] = params.flat().slice(-1) as SignedTransaction[];
+    expect((transaction.operations[0][1] as CommentOperation).body).toBe(source);
+  });
+
+  it('shows the values of the window at that moment, and keeps them', async () => {
+    const { modal, change, select, findPost } = await open(null);
+    change('Title', 'New title');
+    change('Tags', 'x, y');
+    change('Community', 'hive-1', 'change');
+    const lookups = findPost.mock.calls.length;
+
+    const { preview, text, button } = openPreview(modal);
+    expect(text()).toContain('Title: New title');
+    expect(text()).toContain('Tags: x, y');
+    expect(text()).toContain('Posted to: Subscribed (hive-1)');
+    expect(text()).not.toContain('still being checked');
+
+    const focus = vi.spyOn(button, 'focus');
+    preview.close();
+    expect(focus).toHaveBeenCalled();
+    expect(select('Community').value).toBe('hive-1');
+    expect(modal.postData).toMatchObject({ title: 'New title', tags: 'x, y', category: 'hive-1' });
+    expect(findPost).toHaveBeenCalledTimes(lookups);
+  });
+
+  it('shows the main tag, and that of the post for an update', async () => {
+    const blog = await open(null, { post: { category: '', tags: 'x, y' } });
+    expect(openPreview(blog.modal).text()).toContain('Posted to: My blog (x)');
+    const update = await open(onSteemit());
+    expect(openPreview(update.modal).text()).toContain('Posted to: hive-9');
+  });
+
+  it('is available during the checks and does not disturb them', async () => {
+    const { answers, wait } = later<Connection>();
+    const lookup = later<Answer>();
+    const { modal, button } = await open(() => lookup.wait('post'), {
+      options: { connect: () => wait('key') },
+    });
+    const { text } = openPreview(modal);
+    expect(text()).toContain('still being checked');
+    answers.key(connected('tester'));
+    lookup.answers.post(null);
+    await settle();
+    expect(button().textContent).toBe('Publish');
+  });
+
+  it('shows the warnings', async () => {
+    const { modal } = await open(null, { options: { warnings: ['secret in "n"'] } });
+    expect(openPreview(modal).text()).toContain('secret in "n"');
+  });
+
+  it('closes with the window below', async () => {
+    const { modal } = await open(null);
+    const { preview } = openPreview(modal);
+    modal.close();
+    expect(preview.contentEl.childNodes).toHaveLength(0);
+  });
+
+  it('renders only when the user asks for it, once, and releases it', async () => {
+    const render = vi.mocked(MarkdownRenderer.render).mockReset();
+    render.mockImplementation(async (_app, text, el) => {
+      el.append(text);
+      void takePost(el, {} as MarkdownPostProcessorContext);
+    });
+    const { modal } = await open(null, { options: { path: 'n.md' } });
+    const { preview, press, text, source } = openPreview(modal);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(render).not.toHaveBeenCalled();
+
+    press('Rendered');
+    await vi.advanceTimersByTimeAsync(1000);
+    press('Source');
+    press('Rendered');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(render).toHaveBeenCalledOnce();
+    expect(render.mock.calls[0][1]).toBe(source());
+    expect(render.mock.calls[0][3]).toBe('n.md');
+    expect(text()).toContain('Steemit can show the post differently');
+    expect(preview.contentEl.querySelector('.markdown-rendered')?.textContent).toBe(source());
+
+    const unload = vi.spyOn(render.mock.calls[0][4], 'unload');
+    preview.close();
+    expect(unload).toHaveBeenCalled();
+    expect(preview.contentEl.childNodes).toHaveLength(0);
+  });
+
+  it('does not render after it was closed, and tells when it cannot', async () => {
+    const render = vi.mocked(MarkdownRenderer.render).mockReset();
+    const { modal } = await open(null);
+    const first = openPreview(modal);
+    first.press('Rendered');
+    first.preview.close();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(render).not.toHaveBeenCalled();
+
+    const second = openPreview(modal);
+    second.press('Rendered');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(second.text()).toContain('could not be rendered');
   });
 });
