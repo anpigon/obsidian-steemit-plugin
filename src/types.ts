@@ -1,4 +1,5 @@
 import { FrontMatterCache } from 'obsidian';
+import type { AccountSettings } from './helpers/accounts';
 
 export interface SteemitFrontMatter extends FrontMatterCache {
   title?: string;
@@ -17,13 +18,8 @@ export enum RewardType {
   DEFAULT = '50%',
 }
 
-export interface SteemitPluginSettings {
+export interface SteemitPluginSettings extends AccountSettings {
   category: string;
-  username: string;
-  /** 0.4.x stored the key here. Emptied once it is confirmed to be in the Keychain. */
-  password: string;
-  /** Name of the secret that holds the posting key. */
-  secretName?: string;
   keyNoticeShown?: boolean;
   appName: string;
   rewardType: RewardType;

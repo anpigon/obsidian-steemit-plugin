@@ -7,31 +7,42 @@ Post directly to your Steemit from Obsidian.
 - From the plugin settings page, enter your username, then your private **posting** key and select **Save**
 - Make sure your Steemit user has the ability to create posts
 - Select **Check key** on the plugin settings page to check that the stored key is a posting key of your username
+- To publish from more than one account, see [Several accounts](#several-accounts)
 - Use the "Publish current note" command to upload the current page to your Steemit website
 - Use the "Open published post" command to open the post of the current note in your browser
 
 ## Account and network use
 
-Publishing requires a Steemit account and its private posting key. Importing a post from a URL does not. The plugin connects to https://api.steemit.com (the Steemit API) to load the user's community list when the publish dialog opens, to look up whether you already have a post with the permlink in that dialog (only the username and the permlink are sent), to publish the post (signed locally with the posting key, the key itself is not sent), to fetch a post when importing from a URL, and to read your account's public keys so that your posting key can be checked (only the username is sent). That check runs when you enter a key, when you select **Check key**, before the publish window opens, and when a key stored by an older version is moved. No telemetry is collected. A footer linking to the plugin is appended to published posts.
+Publishing requires a Steemit account and its private posting key. Importing a post from a URL does not. The plugin connects to https://api.steemit.com (the Steemit API) to load the user's community list when the publish dialog opens, to look up whether you already have a post with the permlink in that dialog (only the username and the permlink are sent), to publish the post (signed locally with the posting key, the key itself is not sent), to fetch a post when importing from a URL, and to read an account's public keys so that its posting key can be checked (only the username is sent). That check runs when you enter a key, when you select **Check key**, before the publish window opens, when a key stored by an older version is moved, and when the Keychain has a secret that may hold the key of an account without one, which is looked for when Obsidian starts and when you add an account. No telemetry is collected. A footer linking to the plugin is appended to published posts.
 
 ## Where your posting key is kept
 
-The plugin needs Obsidian 1.11.4 or later. The key is kept in Obsidian's Keychain (secret storage), outside the vault folder, and `data.json` holds only the name of the secret.
+The plugin needs Obsidian 1.11.4 or later. The key is kept in Obsidian's Keychain (secret storage), outside the vault folder, and `data.json` holds only the names of your accounts and their secrets.
 
 - On a desktop, Obsidian encrypts it with the protection of the operating system when that is available, and stores it unencrypted when it is not.
 - Other plugins in the same vault can read it.
-- It is kept on this device. Add it on each device you publish from. To remove it, use Keychain in Obsidian's settings.
+- It is kept on this device. Add it on each device you publish from. To remove it, use Keychain in Obsidian's settings. The name of the secret is `steemit-posting-key-` and the username, or `steemit-posting-key` for a key from an older version. A number is added when that name is taken.
 - Only a posting key is accepted. Do not use your master password, active key or owner key.
 
 ### Checking the key
 
-**Check key** in the settings compares the stored key with the current username and tells you what is wrong, if anything. Use it after you change the username or change your keys on Steemit.
+**Check key** in the settings compares the stored key with its username and tells you what is wrong, if anything. Use it after you change the username or change your keys on Steemit.
 
 The key is also checked before the publish window opens. The window does not open when there is no such account, or when the key does not belong to the account or is not a posting key. When Steem cannot be reached, the plugin says that the key could not be checked, and you can still publish. A valid result is used again for up to 10 minutes, as long as the username and the key stay the same. The plugin never removes a key because of a check.
 
 ### Keys from older versions
 
 If you used an older version, the key in `data.json` is checked and copied to the Keychain, and removed from `data.json` after Obsidian has been restarted and still returns it. Copies of the old `data.json` may remain in backups, sync history or git. If your vault was ever in a public repository or shared with someone, change your posting key. If you go back to an older version after the old value was removed, you have to enter the key again.
+
+## Several accounts
+
+Enter another username under **Add another account** in the settings. The page then lists your accounts. Each has its own posting key, and its row shows whether that key is on this device. Notes are published from the default account, which you choose with **Set as default**. Category, tags and rewards are the same for all accounts.
+
+The list of accounts is in `data.json`, so it can be synced, but the keys are not. An account can say "No key on this device" until you enter its key there.
+
+Removing an account does not delete its key, because the plugin cannot delete a secret. The plugin shows the name of the secret, so that you can remove it under Keychain in Obsidian's settings. If you leave it there and add the account again on the same device, the key is used again. The same applies when you change the username of your only account.
+
+A device with an older version of the plugin (0.6.0 or earlier) knows only the default account. If you change the username there, that username becomes the default account on your other devices too. The other accounts and all keys are kept. If you go back to one of these versions yourself, it uses the default account and its key.
 
 ## Updating a post
 
@@ -47,7 +58,7 @@ After publishing, the plugin saves a short fingerprint of the post in the note's
 
 After publishing, the notice links to the post, and its address is saved as `url` in the note's properties. If you publish the note again under a new permlink, a `url` that points to its previous post changes to the new address. The plugin finds the previous post in `steemit-record`. Any other `url` stays as it is, for example the address of another site. If it points to another Steemit post, a notice tells you.
 
-**Open published post** opens the `url` of the note if it is a Steemit post, and otherwise the post with the note's `permlink` in the account from the settings.
+**Open published post** opens the `url` of the note if it is a Steemit post, and otherwise the post with the note's `permlink` in the default account.
 
 ## Plugin Options
 

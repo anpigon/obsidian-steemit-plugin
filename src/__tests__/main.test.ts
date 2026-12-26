@@ -1,6 +1,7 @@
 import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { hexToBytes } from '@noble/hashes/utils.js';
 import { MarkdownView, request, RequestUrlParam, TFile } from 'obsidian';
+import { addAccount } from '../helpers/accounts';
 import { Authorities, describeCheck, publicKeyOf } from '../helpers/key-store';
 import { Publisher } from '../helpers/publisher';
 import { parsePrivateKey, SignedTransaction, transactionDigest } from '../helpers/steem-crypto';
@@ -43,6 +44,12 @@ const post = {
   body: 'Imported body',
   json_metadata: '{"tags":["kr"]}',
 };
+/** Local storage of a device that stored this key for the account. */
+function markerFor(account: string, wif: string, name: string) {
+  const markers = { [account]: { name, publicKey: publicKeyOf(wif), origin: 1 } };
+  return (id: string) => (id === 'steemit-key-markers' ? markers : null);
+}
+
 const missingPost = {
   author: '',
   category: '',
@@ -119,7 +126,7 @@ describe('Publishing', () => {
     Object.assign(plugin, {
       app: {
         secretStorage: { getSecret: () => key, setSecret: vi.fn() },
-        loadLocalStorage: () => null,
+        loadLocalStorage: markerFor('tester', key, 'steemit-posting-key'),
         metadataCache: { getFileCache: () => null },
       },
       settings: { username: 'tester', password: '', secretName: 'steemit-posting-key' },
@@ -354,6 +361,8 @@ describe('Open published post', () => {
           getActiveViewOfType: () => ({ file: {} }),
           onLayoutReady: () => undefined,
         },
+        loadLocalStorage: () => null,
+        saveLocalStorage: () => undefined,
         metadataCache: { getFileCache: () => ({ frontmatter }) },
       },
       loadData: async () => ({ username }),
@@ -407,7 +416,9 @@ describe('Checking the key before the publish window opens', () => {
   };
 
   function setup(username = 'tester') {
-    const state = { key: randomWif() as string | null };
+    const first = randomWif();
+    const state = { key: first as string | null };
+    const name = 'steemit-posting-key';
     const open = vi.fn();
     Object.assign(SubmitConfirmModal.prototype, { open });
     vi.spyOn(Publisher.prototype, 'generate').mockResolvedValue({
@@ -421,11 +432,14 @@ describe('Checking the key before the publish window opens', () => {
     const plugin = new (SteemitPlugin as unknown as new () => SteemitPlugin)();
     Object.assign(plugin, {
       app: {
-        secretStorage: { getSecret: () => state.key, setSecret: vi.fn() },
-        loadLocalStorage: () => null,
+        secretStorage: {
+          getSecret: (id: string) => (id === name ? state.key : null),
+          setSecret: vi.fn(),
+        },
+        loadLocalStorage: markerFor('tester', first, name),
         metadataCache: { getFileCache: () => null },
       },
-      settings: { username, password: '', secretName: 'steemit-posting-key' },
+      settings: { username, password: '', secretName: name },
     });
     const publish = () => plugin.publishSteemit({} as TFile);
     return { state, open, lookup, plugin, publish };
@@ -495,7 +509,8 @@ describe('Checking the key before the publish window opens', () => {
     Object.assign(plugin.settings ?? {}, { username: 'tester' });
     state.key = randomWif();
     await publish();
-    expect(lookup).toHaveBeenCalledTimes(3);
+    // Not for "other", because the only secret belongs to "tester".
+    expect(lookup.mock.calls).toEqual([['tester'], ['tester']]);
     expect(open).toHaveBeenCalledTimes(1);
   });
 
@@ -523,5 +538,78 @@ describe('Checking the key before the publish window opens', () => {
     await Promise.all([publish(), publish()]);
     expect(open).toHaveBeenCalledTimes(1);
     expect(mockNotice).toHaveBeenCalledWith(expect.stringContaining('still checking your key'));
+  });
+});
+
+describe('Accounts in data.json', () => {
+  /** A device whose data.json is `file.data`, as other devices write it. */
+  async function start(data: object | null, local = new Map<string, unknown>()) {
+    const file = { data };
+    const copy = (value: unknown) => JSON.parse(JSON.stringify(value)) as object;
+    const plugin = new (SteemitPlugin as unknown as new () => SteemitPlugin)();
+    const saveData = vi.fn(async (value: object) => void (file.data = copy(value)));
+    Object.assign(plugin, {
+      app: {
+        secretStorage: { getSecret: () => null, setSecret: vi.fn() },
+        loadLocalStorage: (id: string) => local.get(id) ?? null,
+        saveLocalStorage: (id: string, value: unknown) => local.set(id, copy(value)),
+      },
+      loadData: async () => file.data,
+      saveData,
+    });
+    await plugin.onExternalSettingsChange();
+    return { file, plugin, saveData, local };
+  }
+  const listed = (file: { data: object | null }) =>
+    (file.data as { accounts: { name: string }[] }).accounts.map(({ name }) => name);
+
+  beforeEach(() => vi.restoreAllMocks());
+
+  it('writes the list once for the settings of an older version', async () => {
+    const { file, plugin, saveData } = await start({ username: 'tester', tags: 'a', other: 1 });
+    expect(file.data).toMatchObject({
+      username: 'tester',
+      accounts: [{ name: 'tester' }],
+      tags: 'a',
+      other: 1,
+    });
+    await plugin.onExternalSettingsChange();
+    expect(saveData).toHaveBeenCalledTimes(1);
+  });
+
+  it('writes nothing for a new user', async () => {
+    expect((await start(null)).saveData).not.toHaveBeenCalled();
+  });
+
+  it('restores accounts that an older version dropped', async () => {
+    const { file, plugin } = await start({ username: 'tester' });
+    await plugin.changeAccounts(current => addAccount(current, { name: 'second' }));
+    file.data = { username: 'tester', password: '' };
+    await plugin.onExternalSettingsChange();
+    expect(listed(file)).toEqual(['tester', 'second']);
+  });
+
+  it('does not write a username that is being typed in an older version', async () => {
+    const { file, plugin, saveData, local } = await start({ username: 'tester' });
+    saveData.mockClear();
+    for (const username of ['t', 'th', 'third']) {
+      file.data = { ...file.data, username };
+      await plugin.onExternalSettingsChange();
+      expect(plugin.settings?.username).toBe(username);
+    }
+    expect(saveData).not.toHaveBeenCalled();
+    expect(local.get('steemit-accounts')).toEqual([{ name: 'tester' }]);
+  });
+
+  it('keeps what another device wrote when a setting is saved here', async () => {
+    const { file, plugin } = await start({ username: 'tester', category: 'old' });
+    const accounts = [{ name: 'tester' }, { name: 'second' }];
+    file.data = { ...file.data, accounts, category: 'new' };
+    await Promise.all([
+      plugin.saveSettings({ tags: 'x' }),
+      plugin.changeAccounts(current => addAccount(current, { name: 'third' })),
+    ]);
+    expect(file.data).toMatchObject({ category: 'new', tags: 'x' });
+    expect(listed(file)).toEqual(['tester', 'second', 'third']);
   });
 });
