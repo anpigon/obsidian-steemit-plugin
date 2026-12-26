@@ -20,6 +20,7 @@ vi.mock('obsidian', () => ({
   PluginSettingTab: class {},
   Modal: class {},
   Setting: class {},
+  AbstractInputSuggest: class {},
   MarkdownView: class {},
   Notice: class {
     constructor(message: string | DocumentFragment, duration?: number) {
