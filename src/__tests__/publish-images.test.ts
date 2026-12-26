@@ -289,6 +289,80 @@ describe('Dataview', () => {
   });
 });
 
+// What Dataview 0.5.68 gives for the fields `![[pics/Secret.png]]`, `![[pics/Secret.png|My cat]]`,
+// `![[pics/Secret.png#center]]`, `![[pics/Secret.png|300]]`, and text with `![[pics/Secret.png]]`
+// or with `![[pics/Secret.png\\|My cat]]`.
+describe('the name of a file as its label', () => {
+  const shown = '![](https://host/A)';
+  const cat = '![My cat](https://host/A)';
+
+  it.each([
+    [
+      'a list',
+      [
+        '- [[items/a.md|a]]: ![[pics/Secret.png|Secret.png]]',
+        '- [[items/b.md|b]]: ![[pics/Secret.png|My cat]]',
+        '- [[items/c.md|c]]: ![[pics/Secret.png#center|Secret.png > center]]',
+        '- [[items/d.md|d]]: ![[pics/Secret.png|300]]',
+        '- [[items/e.md|e]]: see ![[pics/Secret.png]] text',
+        '- [[items/f.md|f]]: x ![[pics/Secret.png\\|My cat]] y',
+      ],
+      [
+        `- a: ${shown}`,
+        `- b: ${cat}`,
+        `- c: ${shown}`,
+        `- d: ${shown}`,
+        `- e: see ${shown} text`,
+        `- f: x ${cat} y`,
+      ],
+    ],
+    [
+      'a table',
+      [
+        '| n | img |',
+        '| - | --- |',
+        '| 1 | ![[pics/Secret.png\\|Secret.png]] |',
+        '| 2 | ![[pics/Secret.png\\|My cat]] |',
+        '| 3 | ![[pics/Secret.png#center\\|Secret.png > center]] |',
+        '| 4 | ![[pics/Secret.png\\|300]] |',
+        '| 5 | see ![[pics/Secret.png]] text |',
+        '| 6 | x ![[pics/Secret.png\\\\|My cat]] y |',
+      ],
+      [
+        '| n | img |',
+        '| - | --- |',
+        `| 1 | ${shown} |`,
+        `| 2 | ${cat} |`,
+        `| 3 | ${shown} |`,
+        `| 4 | ${shown} |`,
+        `| 5 | see ${shown} text |`,
+        `| 6 | x ${cat} y |`,
+      ],
+    ],
+  ])('is not published from %s of Dataview', async (_kind, rows, expected) => {
+    const dataviewWindow = window as unknown as { DataviewAPI?: object };
+    dataviewWindow.DataviewAPI = {
+      tryQuery: async () => ({ type: 'list', values: [] }),
+      markdownList: () => rows.join('\n'),
+    };
+    const t = await setup('```dataview\nLIST\n```', { 'pics/Secret.png': 'A' });
+    await t.open();
+    delete dataviewWindow.DataviewAPI;
+    expect(t.items()).toEqual(['pics/Secret.png']);
+    await t.press();
+    expect(bodyOf(t.posts[0])).toBe(expected.join('\n'));
+  });
+
+  it('is not published from an embed written by hand', async () => {
+    const t = await setup(
+      '![[pics/Secret.png|secret]] ![SECRET.PNG](pics/Secret.png) ![[pics/Secret.png|A secret]]',
+      { 'pics/Secret.png': 'A' },
+    );
+    await t.publish();
+    expect(bodyOf(t.posts[0])).toBe(`${shown} ${shown} ![A secret](https://host/A)`);
+  });
+});
+
 describe('uploading', () => {
   const two = { 'a.png': 'A', 'b.png': 'B' };
 

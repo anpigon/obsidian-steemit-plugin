@@ -1,5 +1,5 @@
 import { CODE, ESCAPED, maskCode } from '../helpers/comments';
-import { bodyWithImages, findEmbeds } from '../helpers/images';
+import { bodyWithImages, findEmbeds, namesFile } from '../helpers/images';
 
 const found = (text: string) => findEmbeds(text).map(({ path, alt }) => [path, alt]);
 
@@ -17,6 +17,8 @@ describe('finding embeds', () => {
     ['| ![[photo.png\\|300]] | x |', 'photo.png', ''],
     ['| ![[photo.png\\|My cat\\|300]] | x |', 'photo.png', 'My cat'],
     ['| ![[photo.png\\|a\\|b]] | x |', 'photo.png', 'a\\|b'],
+    ['| ![[photo.png\\\\|My cat]] | x |', 'photo.png', 'My cat'],
+    ['| ![[photo.png\\\\|My cat\\\\|300]] | x |', 'photo.png', 'My cat'],
     ['![](photo.png)', 'photo.png', ''],
     ['![300](photo.png)', 'photo.png', ''],
     ['![My cat](path/in/vault.png)', 'path/in/vault.png', 'My cat'],
@@ -87,6 +89,23 @@ describe('finding embeds', () => {
     expect(mask).toBe(
       `a ${c.repeat(3)}\r\n${e.repeat(2)} 😀 ${c.repeat(2)}\r\n${c.repeat(3)} e\r\n\r\n${c.repeat(8)}\r\n`,
     );
+  });
+
+  it.each([
+    ['photo.png', 'folder/photo.png', true],
+    ['photo', 'folder/photo.png', true],
+    ['PHOTO.PNG', 'folder/Photo.png', true],
+    ['folder/photo.png', 'folder/photo.png', true],
+    ['photo.png > center', 'folder/photo.png', true],
+    ['my\\_photo.v2', 'my_photo.v2.png', true],
+    ['가'.normalize('NFD'), '가.png', true],
+    ['My photo', 'folder/photo.png', false],
+    ['photo of a cat', 'folder/photo.png', false],
+    ['photo.jpg', 'folder/photo.png', false],
+    ['folder', 'folder/photo.png', false],
+    ['', 'folder/photo.png', false],
+  ])('knows whether %j only names %s', (alt, path, expected) => {
+    expect(namesFile(alt, path)).toBe(expected);
   });
 
   it('puts the addresses in the text', () => {

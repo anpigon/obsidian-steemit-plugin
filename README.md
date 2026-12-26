@@ -69,7 +69,7 @@ Images that a note shows from the vault, such as `![[photo.png]]` or `![My cat](
 - The publish window lists each image that will be uploaded, and nothing is uploaded before you press the button. Images that a Dataview query shows are listed too. Images inside comments and code are left alone.
 - Turn off **Upload images** in that window to publish without uploading. The post then has the text of the embeds, and the images do not show.
 - Images of other types, such as SVG, and images that cannot be found are listed as not uploaded.
-- The name of the file is not sent. The alt text is the one in the note, as in `![[photo.png|My cat]]`. A size, such as `300`, is left out.
+- The name of the file is not sent. The alt text is the one in the note, as in `![[photo.png|My cat]]`. A size, such as `300`, is left out, and so is a label that is only the name of the file.
 - If an image cannot be uploaded, the post is not published. A notice names the image and the reason, and tells which images are already public. The same applies when an image, the note's account or its key changes in the meantime.
 - The plugin remembers the address of each uploaded image on this device, by its content. When you publish the note again, only new and changed images are uploaded.
 

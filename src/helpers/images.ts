@@ -54,7 +54,7 @@ const TITLE = String.raw`(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?`;
 const EMBED = String.raw`${WIKI}|!\[${ALT}\]\([ \t]*${DESTINATION}${TITLE}[ \t]*\)`;
 
 /** Without a size, such as `300` or `300x200`, which Obsidian reads from the end of the alt text. */
-const withoutSize = (alt: string) => alt.replace(/(?:^|\\?\|)\s*\d+(?:x\d+)?\s*$/, '').trim();
+const withoutSize = (alt: string) => alt.replace(/(?:^|\\*\|)\s*\d+(?:x\d+)?\s*$/, '').trim();
 
 function decodePath(path: string) {
   try {
@@ -79,8 +79,8 @@ export function findEmbeds(text: string): ImageEmbed[] {
       embeds.push({
         start,
         end,
-        // In a table the pipe is written as `\|`.
-        path: path.replace(/\\$/, '').split('#')[0].trim(),
+        // In a table the pipe is written as `\|`, and Dataview can escape it once more.
+        path: path.replace(/\\+$/, '').split('#')[0].trim(),
         // This was plain text, but becomes markdown.
         alt: withoutSize(label.join('|')).replace(/\\(?!\|)|[[\]]/g, '\\$&'),
       });
@@ -99,6 +99,20 @@ export function findEmbeds(text: string): ImageEmbed[] {
     }
   }
   return embeds;
+}
+
+/**
+ * Whether an alt text only names the file, which is not made public. Dataview writes such a label
+ * for a link that has none: `photo.png`, or `photo.png > part` for `photo.png#part`.
+ */
+export function namesFile(alt: string, path: string) {
+  const plain = (text: string) => text.normalize('NFC').toLowerCase();
+  const label = plain(alt.replace(/\\([!-/:-@[-`{-~])/g, '$1')).trim();
+  const name = plain(path.slice(path.lastIndexOf('/') + 1));
+  return (
+    [plain(path), name, name.replace(/\.[^.]+$/, '')].includes(label) ||
+    label.startsWith(`${name} > `)
+  );
 }
 
 /** The text of the post with the addresses of the images, as far as they are known. */

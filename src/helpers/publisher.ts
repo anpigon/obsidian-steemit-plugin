@@ -12,6 +12,7 @@ import {
   IMAGE_TYPES,
   isImage,
   ListedImage,
+  namesFile,
   PostImages,
 } from './images';
 import { SteemitPost } from '../types';
@@ -160,7 +161,7 @@ export class Publisher {
         listed.set(image.path, image);
       }
       parts.push(await this.renderLinksToFullPath(text.slice(position, start), file));
-      parts.push({ alt, image });
+      parts.push({ alt: namesFile(alt, target.path) ? '' : alt, image });
       position = end;
     }
     parts.push(await this.renderLinksToFullPath(text.slice(position), file));
