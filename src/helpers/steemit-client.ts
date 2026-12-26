@@ -10,6 +10,7 @@ import {
   SteemitRPCAllSubscriptions,
   SteemitRPCError,
 } from '../types';
+import { Beneficiary } from './beneficiaries';
 import { getCache, setCache } from './cache';
 import { DEFAULT_FOOTER } from './constants';
 import { Authorities } from './key-store';
@@ -41,6 +42,8 @@ export interface SteemitContent {
   /** Empty for a post, set for a comment. */
   parent_author?: string;
   parent_permlink?: string;
+  /** As the node tells it, see readBeneficiaries. */
+  beneficiaries?: unknown;
 }
 
 export interface BroadcastResult {
@@ -239,13 +242,19 @@ export class SteemitClient {
   async broadcastPost(
     commentOperation: CommentOperation,
     rewardType: RewardType,
+    /** Sorted by account. The signer refuses any other order. */
+    beneficiaries: Beneficiary[] = [],
   ): Promise<BroadcastResult> {
+    if (beneficiaries.length && rewardType === RewardType.DP) {
+      throw new Error('A post that declines its payout cannot have beneficiaries.');
+    }
     const privateKey = parsePrivateKey(this.postingKey);
 
     const comment = wellFormedComment(commentOperation);
     const operations: Operation[] = [['comment', comment]];
-    if ([RewardType.DP, RewardType.SP].includes(rewardType)) {
-      operations.push(['comment_options', this.createCommentOptions(comment, rewardType)]);
+    if ([RewardType.DP, RewardType.SP].includes(rewardType) || beneficiaries.length) {
+      const options = this.createCommentOptions(comment, rewardType, beneficiaries);
+      operations.push(['comment_options', options]);
     }
 
     const props = await this.call<ChainProperties>('get_dynamic_global_properties', []);
@@ -316,11 +325,17 @@ export class SteemitClient {
   }
 
   /** Pass the existing post to update it. */
-  publishPost(post: SteemitPost, { rewardType }: SteemitPostOptions, existing?: SteemitContent) {
+  publishPost(
+    post: SteemitPost,
+    { rewardType, beneficiaries }: SteemitPostOptions,
+    existing?: SteemitContent,
+  ) {
     const commentOperation = this.createCommentOperation(post, existing);
     // The chain refuses the whole edit when comment_options would raise a limit, or lower the
     // payout of a post with votes. Without them the post keeps the options it has.
-    return this.broadcastPost(commentOperation, existing ? RewardType.DEFAULT : rewardType);
+    return existing
+      ? this.broadcastPost(commentOperation, RewardType.DEFAULT)
+      : this.broadcastPost(commentOperation, rewardType, beneficiaries);
   }
 
   /** Exactly what is sent for a post. The preview shows it, too. */
@@ -351,7 +366,11 @@ export class SteemitClient {
     });
   }
 
-  createCommentOptions(data: CommentOperation, rewardType: RewardType): CommentOptionsOperation {
+  createCommentOptions(
+    data: CommentOperation,
+    rewardType: RewardType,
+    beneficiaries: Beneficiary[] = [],
+  ): CommentOptionsOperation {
     const commentOptions: CommentOptionsOperation = {
       author: data.author,
       permlink: data.permlink,
@@ -359,7 +378,7 @@ export class SteemitClient {
       percent_steem_dollars: 10000,
       allow_votes: true,
       allow_curation_rewards: true,
-      extensions: [],
+      extensions: beneficiaries.length ? [[0, { beneficiaries }]] : [],
     };
 
     if (rewardType === RewardType.DP) {

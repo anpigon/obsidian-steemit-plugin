@@ -8,12 +8,13 @@ Post directly to your Steemit from Obsidian.
 - Make sure your Steemit user has the ability to create posts
 - Select **Check key** on the plugin settings page to check that the stored key is a posting key of your username
 - To publish from more than one account, see [Several accounts](#several-accounts)
+- To share the rewards of a post, for example with a co-author, see [Sharing rewards](#sharing-rewards)
 - Use the "Publish current note" command to upload the current page to your Steemit website
 - Use the "Open published post" command to open the post of the current note in your browser
 
 ## Account and network use
 
-Publishing requires a Steemit account and its private posting key. Importing a post from a URL does not. The plugin connects to https://api.steemit.com (the Steemit API) to load the community list of the account in the publish window, to look up whether that account already has a post with the permlink in that window (only the username and the permlink are sent), to publish the post (signed locally with the posting key, the key itself is not sent), to fetch a post when importing from a URL, and to read an account's public keys so that its posting key can be checked (only the username is sent). That check runs when you enter a key, when you select **Check key**, before the publish window opens, when you choose an account in it, when a key stored by an older version is moved, and when the Keychain has a secret that may hold the key of an account without one, which is looked for when Obsidian starts, when you add an account and before you publish from it. An account that is not in your settings is not looked up in the publish window.
+Publishing requires a Steemit account and its private posting key. Importing a post from a URL does not. The plugin connects to https://api.steemit.com (the Steemit API) to load the community list of the account in the publish window, to look up whether that account already has a post with the permlink in that window (only the username and the permlink are sent), to check that each beneficiary account exists when you publish with beneficiaries (only their names are sent), to publish the post (signed locally with the posting key, the key itself is not sent), to fetch a post when importing from a URL, and to read an account's public keys so that its posting key can be checked (only the username is sent). That check runs when you enter a key, when you select **Check key**, before the publish window opens, when you choose an account in it, when a key stored by an older version is moved, and when the Keychain has a secret that may hold the key of an account without one, which is looked for when Obsidian starts, when you add an account and before you publish from it. An account that is not in your settings is not looked up in the publish window.
 
 If the note shows images from your vault, the plugin also connects to https://steemitimages.com (the image host of Steemit) when you publish. It sends copies of the images that the publish window lists, without their hidden metadata, your username and a signature made with the posting key, but not the key itself. Nothing is sent there before you press the button, or when you turn off **Upload images**. See [Images](#images).
 
@@ -60,6 +61,18 @@ A device with an older version of the plugin (0.6.0 or earlier) knows only the d
 
 You can go back to one of these versions yourself. It uses the default account and its key once the old value has left `data.json` (see [Keys from older versions](#keys-from-older-versions)). Before that, it may ask you for the key again.
 
+## Sharing rewards
+
+Steem can pay part of the author rewards of a post to other accounts, its beneficiaries. In the publish window, under **Rewards**, select **Add beneficiary** and enter an account and a percentage from 0.01 to 100, with at most two decimals. You can add up to 8. Nobody is added by default, and the rows are not saved in the settings or in the note, so you enter them for each post.
+
+**This cannot be changed after publishing.** Above the buttons, and in **Preview**, the window shows the whole split with your own share, for example `@you 64.5% · @bob 10% · @carol 25.5%`. Read the names: the plugin can tell that an account exists, but not that it is the one you meant.
+
+- The percentages are parts of the author rewards. Curators are paid first.
+- Each account must exist. It is looked up when you publish, and nothing is sent when one is missing or cannot be looked up.
+- Your own account cannot be a beneficiary, an account can be listed only once, and the total cannot be more than 100%.
+- A post that declines its payout cannot have beneficiaries.
+- An update neither adds nor changes beneficiaries. The window shows those that the post already has.
+
 ## Preview
 
 **Preview** in the publish window shows the title, the tags, where the post goes, and its text as it will be sent, with the footer. Opening it sends nothing to Steem and uploads nothing.
@@ -92,7 +105,7 @@ The publish window looks up the permlink and tells you what will happen. The che
 The window looks for a post of the account that it shows.
 
 - **Publish**: you have no post with this permlink, so a new one is created. You can choose its community, also when the note or the settings already have a category.
-- **Update**: you already have a post with this permlink. The window links to it, and its title, text and tags are replaced. The community or main tag and the rewards of the post stay as they are, and so does metadata that other apps have set, such as the thumbnail.
+- **Update**: you already have a post with this permlink. The window links to it, and its title, text and tags are replaced. The community or main tag, the rewards and the [beneficiaries](#sharing-rewards) of the post stay as they are, and so does metadata that other apps have set, such as the thumbnail.
 - **Publish anyway** or **Update anyway**: the window shows a warning. For example, the note was published from another account, the check failed, so it is not known whether the post exists, the post may include private text, or the post that was published from this note was not found. That post may have been removed, or published only moments ago, so publishing creates a new post or replaces it. Because Steem does not let an update change the community, the window then keeps the `category` of the note, if it has one.
 
 After publishing, the plugin saves a short fingerprint of the post in the note's `steemit-record` property. If the post on Steemit was changed since then, for example on the website, the window warns you that those changes will be lost. Without the property there is no such warning. **Import from URL** renews it when you import a post of one of your accounts, and removes it when you import a post of someone else. If the properties cannot be saved after publishing, a notice names the account that published and links to the post. It stays until you click it, so that you can correct the note.

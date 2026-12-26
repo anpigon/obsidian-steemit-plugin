@@ -41,6 +41,9 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, concatBytes } from '@noble/hashes/utils.js';
 import { base58 } from '@scure/base';
 
+import { isValidName } from './accounts';
+import { Beneficiary, FULL_WEIGHT, MAX_BENEFICIARIES } from './beneficiaries';
+
 export interface CommentOperation {
   parent_author: string;
   parent_permlink: string;
@@ -147,6 +150,41 @@ function noExtensions(extensions: unknown[]): Uint8Array {
   return varint(0);
 }
 
+/** Whether it is an object with these keys only. Any other key would be sent without being signed. */
+const hasKeys = (value: unknown, keys: string[]) =>
+  !!value &&
+  typeof value === 'object' &&
+  !Array.isArray(value) &&
+  Object.keys(value).sort().join() === keys.join();
+
+/** The only extension of `comment_options`: nothing, or the beneficiaries. It never sorts them. */
+function optionExtensions(extensions: unknown[]): Uint8Array {
+  if (extensions.length === 0) return varint(0);
+  const fail = () => {
+    throw new Error('Unsupported extensions.');
+  };
+  const entry = extensions[0];
+  if (extensions.length !== 1 || !Array.isArray(entry) || entry.length !== 2) fail();
+  const [variant, data] = entry as [unknown, unknown];
+  if (variant !== 0 || !hasKeys(data, ['beneficiaries'])) fail();
+  const routes = (data as { beneficiaries: unknown }).beneficiaries;
+  if (!Array.isArray(routes) || routes.length < 1 || routes.length > MAX_BENEFICIARIES) fail();
+
+  let previous = '';
+  let total = 0;
+  const bytes = (routes as unknown[]).map(route => {
+    if (!hasKeys(route, ['account', 'weight'])) fail();
+    const { account, weight } = route as Beneficiary;
+    if (typeof account !== 'string' || !isValidName(account) || account <= previous) fail();
+    if (!Number.isInteger(weight) || weight < 1 || weight > FULL_WEIGHT) fail();
+    previous = account;
+    total += weight;
+    return concatBytes(string(account), uint(weight, 2));
+  });
+  if (total > FULL_WEIGHT) fail();
+  return concatBytes(varint(1), varint(0), varint(bytes.length), ...bytes);
+}
+
 function operation([name, data]: Operation): Uint8Array {
   if (name === 'comment') {
     return concatBytes(
@@ -169,7 +207,7 @@ function operation([name, data]: Operation): Uint8Array {
       uint(data.percent_steem_dollars, 2),
       uint(Number(data.allow_votes), 1),
       uint(Number(data.allow_curation_rewards), 1),
-      noExtensions(data.extensions),
+      optionExtensions(data.extensions),
     );
   }
   throw new Error('Unsupported operation.');

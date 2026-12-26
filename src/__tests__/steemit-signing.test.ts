@@ -218,3 +218,56 @@ describe('getPost', () => {
     await expect(new SteemitClient().getPost('tester', 'p')).rejects.toThrow('Invalid parameters');
   });
 });
+
+describe('beneficiaries in a post', () => {
+  const beneficiaries = [
+    { account: 'bob', weight: 1000 },
+    { account: 'carol', weight: 2550 },
+  ];
+  const post = { category: 'kr', permlink: 'p', title: 't', body: 'b', tags: 'a' };
+  const client = () => new SteemitClient('tester', randomWif());
+  const sentOperations = async (send: () => Promise<unknown>) => {
+    replyProps();
+    reply({ id: '0', result: accepted });
+    await send();
+    return sentBodies()[1].params[2] as unknown as { operations: unknown[] }[];
+  };
+  const operationsOf = async (send: () => Promise<unknown>) =>
+    (await sentOperations(send))[0].operations as [string, { extensions?: unknown }][];
+
+  it.each([RewardType.DEFAULT, RewardType.SP])(
+    'sends comment_options with them for %s rewards',
+    async rewardType => {
+      const operations = await operationsOf(() =>
+        client().publishPost(post, { rewardType, beneficiaries }),
+      );
+      expect(operations.map(([name]) => name)).toEqual(['comment', 'comment_options']);
+      expect(operations[1][1].extensions).toEqual([[0, { beneficiaries }]]);
+    },
+  );
+
+  it.each<[string, { rewardType: RewardType; beneficiaries?: [] }]>([
+    ['no list', { rewardType: RewardType.DEFAULT }],
+    ['an empty list', { rewardType: RewardType.DEFAULT, beneficiaries: [] }],
+  ])('sends only the comment with %s', async (_case, postOptions) => {
+    const operations = await operationsOf(() => client().publishPost(post, postOptions));
+    expect(operations.map(([name]) => name)).toEqual(['comment']);
+  });
+
+  it('sends none with an update', async () => {
+    const existing = { author: 'tester', ...post, json_metadata: '{}', parent_permlink: 'kr' };
+    const operations = await operationsOf(() =>
+      client().publishPost(post, { rewardType: RewardType.SP, beneficiaries }, existing),
+    );
+    expect(operations.map(([name]) => name)).toEqual(['comment']);
+  });
+
+  it.each<[string, RewardType, typeof beneficiaries]>([
+    ['with a declined payout', RewardType.DP, beneficiaries],
+    ['that are not sorted', RewardType.DEFAULT, [...beneficiaries].reverse()],
+  ])('sends nothing for beneficiaries %s', async (_case, rewardType, list) => {
+    replyProps();
+    await expect(client().publishPost(post, { rewardType, beneficiaries: list })).rejects.toThrow();
+    expect(sentBodies().every(body => !body.params[1].startsWith('broadcast'))).toBe(true);
+  });
+});

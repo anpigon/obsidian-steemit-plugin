@@ -11,6 +11,14 @@ import {
 import SteemitPlugin from '../main';
 import { RewardType, SteemitJsonMetadata, SteemitPost, SteemitPostOptions } from '../types';
 import { accountNames } from '../helpers/accounts';
+import {
+  Beneficiary,
+  BeneficiaryRow,
+  describeSplit,
+  MAX_BENEFICIARIES,
+  readBeneficiaries,
+  readRows,
+} from '../helpers/beneficiaries';
 import { RewardTypeOptions } from '../helpers/constants';
 import { bodyWithImages, ListedImage, PostImages } from '../helpers/images';
 import {
@@ -29,6 +37,29 @@ const categoryLabel = (category: string) =>
 
 const LOOKUP_DELAY = 400;
 const LOOKUP_TIMEOUT = 15 * 1000;
+const SPLIT_NOTE = 'of the author rewards (curators are paid first).';
+
+async function withTimeout<T>(promise: Promise<T>): Promise<T> {
+  let timer: number | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = window.setTimeout(() => reject(new Error('Lookup timed out.')), LOOKUP_TIMEOUT);
+      }),
+    ]);
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+interface RowView {
+  value: BeneficiaryRow;
+  setting: Setting;
+  account: TextComponent;
+  percent: TextComponent;
+  remove: ButtonComponent;
+}
 
 /** What the window needs to publish from an account. */
 export interface Connection {
@@ -83,6 +114,7 @@ const sameTarget = (a: Target, b: Target) => {
     return (
       a.edited === b.edited &&
       a.existing.json_metadata === b.existing.json_metadata &&
+      JSON.stringify(a.existing.beneficiaries) === JSON.stringify(b.existing.beneficiaries) &&
       postRecord(a.existing) === postRecord(b.existing)
     );
   }
@@ -120,6 +152,11 @@ export class SubmitConfirmModal extends Modal {
   private readonly noteCategory: string;
   private rewardSetting?: Setting;
   private rewardDropdown?: DropdownComponent;
+  /** Kept in this window only: not saved in the settings or the note. */
+  private readonly rows: RowView[] = [];
+  private rowsEl?: HTMLElement;
+  private addButton?: ButtonComponent;
+  private splitEl?: HTMLElement;
   private imagesToggle?: ToggleComponent;
   private imagesEl?: HTMLElement;
   private submitButton?: ButtonComponent;
@@ -320,6 +357,7 @@ export class SubmitConfirmModal extends Modal {
           ? `${community} (${post.parent_permlink})`
           : categoryLabel(post.parent_permlink),
         isChecking: target.kind === 'checking',
+        rewards: this.splitTexts(target),
         source: post.body,
         unknown:
           images?.parts.filter(part => typeof part !== 'string' && !part.image.url).length ?? 0,
@@ -351,14 +389,8 @@ export class SubmitConfirmModal extends Modal {
   /** Never fails: whatever goes wrong, the user is told that the check did not work. */
   private async lookUp(post: SteemitPost): Promise<Target> {
     const { account, reader } = this;
-    let timer: number | undefined;
     try {
-      const existing = await Promise.race([
-        reader.findPost(post.permlink),
-        new Promise<never>((_, reject) => {
-          timer = window.setTimeout(() => reject(new Error('Lookup timed out.')), LOOKUP_TIMEOUT);
-        }),
-      ]);
+      const existing = await withTimeout(reader.findPost(post.permlink));
 
       const { record } = this.options;
       const recorded = this.isRecorded(account, post.permlink);
@@ -373,8 +405,28 @@ export class SubmitConfirmModal extends Modal {
     } catch (error) {
       console.warn(error);
       return { account, kind: 'unknown' };
-    } finally {
-      window.clearTimeout(timer);
+    }
+  }
+
+  /** What is wrong with the accounts of the beneficiaries, which have to exist. */
+  private async checkAccounts(beneficiaries: Beneficiary[]): Promise<string | undefined> {
+    const { reader } = this;
+    try {
+      const found = await withTimeout(
+        Promise.all(
+          beneficiaries.map(async ({ account }) => {
+            const result = (await reader.getAccount(account)) as { name?: unknown } | null;
+            if (result && result.name !== account) throw new Error('Unexpected account.');
+            return result ? undefined : account;
+          }),
+        ),
+      );
+      const missing = found.filter(account => account !== undefined);
+      if (!missing.length) return undefined;
+      return `there is no account ${missing.map(account => `"${account}"`).join(' or ')}`;
+    } catch (error) {
+      console.warn(error);
+      return 'the beneficiary accounts could not be looked up. Try again';
     }
   }
 
@@ -431,6 +483,23 @@ export class SubmitConfirmModal extends Modal {
     if (!connection?.client || shown.kind === 'checking' || shown.kind === 'comment') return;
     if (!this.validateRequiredFields()) return;
 
+    // Read once: what is checked here is what is sent. An update sends none.
+    let beneficiaries: Beneficiary[] = [];
+    if (shown.kind !== 'update' && this.rows.length) {
+      if (this.postOptions.rewardType === RewardType.DP) {
+        new Notice(
+          'Nothing was sent, because a post that declines its payout cannot have beneficiaries. Remove them or choose other rewards.',
+        );
+        return;
+      }
+      const rows = this.readRows();
+      if ('error' in rows) {
+        new Notice(`Nothing was sent. ${rows.error}`);
+        return;
+      }
+      beneficiaries = rows.beneficiaries;
+    }
+
     // Looked up again, because the post may have changed while the window was open.
     const id = ++this.lookupId;
     const post = { ...this.postData };
@@ -440,6 +509,9 @@ export class SubmitConfirmModal extends Modal {
     const compared = this.withKnownImages(post);
     const readNote = async () => this.options.readNote?.().catch(() => undefined);
     const text = images && (await readNote());
+    const problem = beneficiaries.length ? await this.checkAccounts(beneficiaries) : undefined;
+    if (id !== this.lookupId) return;
+    // Last, so that the post is checked as close to sending it as possible.
     const target = await this.lookUp(compared);
     if (id !== this.lookupId) return;
 
@@ -465,6 +537,12 @@ export class SubmitConfirmModal extends Modal {
       return;
     }
 
+    if (problem) {
+      this.showTarget(target);
+      new Notice(`Nothing was sent, because ${problem}.`);
+      return;
+    }
+
     try {
       post.category = this.fixedCategory(target) ?? post.category;
       if (images) {
@@ -475,6 +553,7 @@ export class SubmitConfirmModal extends Modal {
           text === (await readNote());
         postOptions.images = { ...images, isCurrent };
       }
+      if (beneficiaries.length) postOptions.beneficiaries = beneficiaries;
       if (target.kind === 'update') {
         this.options.onSubmit(connection.client, post, postOptions, target.existing);
       } else {
@@ -518,6 +597,12 @@ export class SubmitConfirmModal extends Modal {
       .setDisabled(busy || isBlocked || target.kind === 'comment');
 
     for (const input of this.textInputs) input.setDisabled(locked);
+    for (const { account, percent, remove } of this.rows) {
+      account.setDisabled(locked);
+      percent.setDisabled(locked);
+      remove.setDisabled(locked);
+    }
+    this.showSplit(target);
     this.accountDropdown?.setDisabled(locked);
     this.imagesToggle?.setDisabled(locked);
     if (locked) {
@@ -535,6 +620,127 @@ export class SubmitConfirmModal extends Modal {
     const fixed = this.fixedCategory(target);
     this.showCommunities(fixed ?? this.postData.category);
     this.categoryDropdown?.setDisabled(fixed !== undefined);
+  }
+
+  private readRows() {
+    return readRows(
+      this.rows.map(({ value }) => value),
+      this.account,
+    );
+  }
+
+  /** How the author rewards are shared. Empty without beneficiaries: then there is nothing to say. */
+  private splitTexts(target: Target): string[] {
+    const hasRows = this.rows.length > 0;
+    if (target.kind === 'update') {
+      const { author, beneficiaries } = target.existing;
+      const existing = readBeneficiaries(beneficiaries);
+      const texts: string[] = [];
+      if (existing?.length) {
+        texts.push(`Beneficiaries of this post: ${describeSplit(author, existing)} ${SPLIT_NOTE}`);
+      } else if (hasRows) {
+        texts.push(
+          existing
+            ? 'This post has no beneficiaries.'
+            : 'The beneficiaries of this post could not be read.',
+        );
+      }
+      if (hasRows) {
+        texts.push('The rows are not sent: an update does not add or change beneficiaries.');
+      }
+      return texts;
+    }
+    if (!hasRows) return [];
+    if (this.postOptions.rewardType === RewardType.DP) {
+      return ['A post that declines its payout cannot have beneficiaries. Remove them.'];
+    }
+    const rows = this.readRows();
+    if ('error' in rows) return [rows.error];
+    const texts = [
+      `Rewards split: ${describeSplit(this.account, rows.beneficiaries)} ${SPLIT_NOTE}`,
+      'This cannot be changed after publishing.',
+    ];
+    if (target.kind === 'unknown' || target.kind === 'missing') {
+      texts.push(
+        'If the post exists, they are added only if it has no beneficiaries and no votes yet. Otherwise nothing is changed.',
+      );
+    }
+    return texts;
+  }
+
+  private showSplit(target = this.target) {
+    const updating = target.kind === 'update';
+    this.addButton?.setDisabled(this.locked || updating || this.rows.length >= MAX_BENEFICIARIES);
+    const el = this.splitEl;
+    if (!el) return;
+    const texts = this.splitTexts(this.isBlocked ? { account: this.account, kind: 'new' } : target);
+    // Not written again when nothing changed, or a screen reader would read it again.
+    if (el.textContent === texts.join('')) return;
+    el.empty();
+    for (const text of texts) el.createEl('p', { text });
+  }
+
+  private addRow() {
+    if (this.locked || !this.rowsEl || this.rows.length >= MAX_BENEFICIARIES) return;
+    const value: BeneficiaryRow = { account: '', percent: '' };
+    const setting = new Setting(this.rowsEl);
+    const addText = (key: keyof BeneficiaryRow, placeholder: string) => {
+      let input!: TextComponent;
+      setting.addText(cb => {
+        input = cb;
+        cb.setPlaceholder(placeholder).onChange(text => {
+          value[key] = text;
+          this.showSplit();
+        });
+      });
+      return input;
+    };
+    const account = addText('account', 'Account');
+    const percent = addText('percent', 'Percent');
+    let remove!: ButtonComponent;
+    setting.addButton(btn => {
+      remove = btn;
+      btn.setButtonText('Remove');
+      btn.onClick(() => this.removeRow(row));
+    });
+    const row: RowView = { value, setting, account, percent, remove };
+    this.rows.push(row);
+    this.labelRows();
+    this.showSplit();
+    account.inputEl.focus();
+  }
+
+  private removeRow(row: RowView) {
+    if (this.locked) return;
+    const index = this.rows.indexOf(row);
+    this.rows.splice(index, 1);
+    row.setting.settingEl.remove();
+    this.labelRows();
+    this.showSplit();
+    const next = this.rows[index] ?? this.rows[index - 1];
+    (next?.account.inputEl ?? this.addButton?.buttonEl)?.focus();
+  }
+
+  private labelRows() {
+    this.rows.forEach(({ setting, account, percent, remove }, index) => {
+      const label = `Beneficiary ${index + 1}`;
+      setting.setName(label);
+      account.inputEl.setAttribute('aria-label', `${label} account`);
+      percent.inputEl.setAttribute('aria-label', `${label} percentage`);
+      remove.buttonEl.setAttribute('aria-label', `Remove ${label.toLowerCase()}`);
+    });
+  }
+
+  private createBeneficiaries(contentEl: HTMLElement) {
+    const el = contentEl.createDiv({ cls: 'steem-plugin__beneficiaries' });
+    this.rowsEl = el.createDiv();
+    new Setting(el)
+      .setDesc('Beneficiaries are accounts that get a part of the author rewards.')
+      .addButton(btn => {
+        this.addButton = btn;
+        btn.setButtonText('Add beneficiary');
+        btn.onClick(() => this.addRow());
+      });
   }
 
   private showStatus(target: Target) {
@@ -688,8 +894,12 @@ export class SubmitConfirmModal extends Modal {
         cb.addOption(value, label);
       }
       cb.setValue(this.postOptions.rewardType);
-      cb.onChange(value => (this.postOptions.rewardType = value as RewardType));
+      cb.onChange(value => {
+        this.postOptions.rewardType = value as RewardType;
+        this.showSplit();
+      });
     });
+    this.createBeneficiaries(contentEl);
 
     if (this.options.images) this.createImages(contentEl, this.options.images);
 
@@ -698,6 +908,10 @@ export class SubmitConfirmModal extends Modal {
       attr: { 'aria-live': 'polite' },
     });
 
+    this.splitEl = contentEl.createDiv({
+      cls: 'steem-plugin__split',
+      attr: { 'aria-live': 'polite' },
+    });
     // buttons
     new Setting(contentEl)
       .addButton(btn => {
@@ -736,5 +950,6 @@ export class SubmitConfirmModal extends Modal {
     this.preview?.close();
     const { contentEl } = this;
     contentEl.empty();
+    this.rows.length = 0;
   }
 }
