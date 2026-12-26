@@ -2,6 +2,28 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [0.8.0](https://github.com/anpigon/obsidian-steemit-plugin/compare/0.7.0...0.8.0) (2026-12-26)
+
+
+### Features
+
+* images from your vault are uploaded to steemitimages.com when you publish, and the post shows them ([#48](https://github.com/anpigon/obsidian-steemit-plugin/pull/48)). PNG, JPEG, GIF and WebP images are supported. The publish window lists the images first, and you can turn off **Upload images** there. Your note is not changed. **Uploaded images are public, and it may not be possible to remove them.**
+* the uploaded copy of an image has no location, camera data or other hidden metadata, and the name of the file is not sent ([#48](https://github.com/anpigon/obsidian-steemit-plugin/pull/48))
+* **Preview** in the publish window shows the text exactly as it will be sent, and how the post will look ([#49](https://github.com/anpigon/obsidian-steemit-plugin/pull/49)). It sends and uploads nothing.
+
+### Changes
+
+* **Upload images** is on by default. Earlier versions published embeds such as `![[photo.png]]` as text.
+* nothing is published if an upload fails, or if the note or one of its images changes during the upload. The message names the images that are already public.
+
+### Known limits
+
+* images written as HTML or as a reference, such as `![My cat][cat]`, are not uploaded or listed
+* SVG and other types, damaged files, and images with an unusual colour profile are not uploaded. The publish window shows the reason.
+* the plugin remembers the address of an uploaded image on this device. If the image disappears from steemitimages.com, it is not uploaded again unless the file changes.
+* the preview uses Obsidian's renderer, so Steemit can show the post differently. Queries, scripts, diagrams and formulas are shown as text.
+* a preview that you open while the plugin still checks for an existing post is not updated when the check ends
+
 ## [0.7.0](https://github.com/anpigon/obsidian-steemit-plugin/compare/0.6.0...0.7.0) (2026-12-26)
 
 

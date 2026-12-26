@@ -94,7 +94,7 @@ export async function uploadImage(
     const timeout = new Promise<null>(resolve => {
       timer = window.setTimeout(() => resolve(null), UPLOAD_TIMEOUT);
     });
-    const request = sendImage(username, signature, contentType, buffer as ArrayBuffer);
+    const request = sendImage(username, signature, contentType, buffer);
     answer = await Promise.race([request, timeout]);
   } catch (error) {
     // The error itself is not passed on, because it can hold the address with the signature.
