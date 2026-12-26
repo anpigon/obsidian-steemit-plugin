@@ -38,7 +38,7 @@ const notAUsername = (name: string) =>
 type TextSettingKey = 'category' | 'tags' | 'rewardType';
 
 /** A setting as Obsidian 1.13.0 takes it. display() draws the same ones on older versions. */
-type SettingRow = { name: string; desc: string } & (
+type SettingRow = { name: string; desc: string; visible?: () => boolean } & (
   | {
       control: SettingTextControl<TextSettingKey> | SettingDropdownControl<TextSettingKey>;
       render?: never;
@@ -49,6 +49,7 @@ type SettingRow = { name: string; desc: string } & (
 export class SteemitSettingTab extends PluginSettingTab {
   private usernameSetting?: Setting;
   private keySetting?: Setting;
+  private addSetting?: Setting;
   /** What is in the username box, until it is saved. */
   private typedUsername?: string;
   private savingUsername: Promise<unknown> = Promise.resolve();
@@ -106,8 +107,9 @@ export class SteemitSettingTab extends PluginSettingTab {
     return [
       ...this.accountRows(),
       {
-        name: this.username ? 'Add another account' : 'Add an account',
+        name: 'Add another account',
         desc: 'Each account has its own posting key. Category, tags and rewards are the same for all.',
+        visible: () => this.hasAccount(),
         render: setting => this.renderAddAccount(setting),
       },
       {
@@ -134,6 +136,10 @@ export class SteemitSettingTab extends PluginSettingTab {
         },
       },
     ];
+  }
+
+  private hasAccount() {
+    return !!this.plugin.settings?.accounts?.length;
   }
 
   private accountRows(): SettingRow[] {
@@ -301,6 +307,9 @@ export class SteemitSettingTab extends PluginSettingTab {
     if (this.typedUsername === typed) this.typedUsername = undefined;
     this.usernameSetting?.setDesc(this.usernameDescription());
     if (this.keySetting) this.showStatus(this.keySetting, name);
+    // Not a redraw: the user may already be typing in the key box.
+    if (requireApiVersion('1.13.0')) this.refreshDomState();
+    else this.addSetting?.settingEl.toggle(this.hasAccount());
     return name;
   }
 
@@ -385,6 +394,9 @@ export class SteemitSettingTab extends PluginSettingTab {
 
   private renderAddAccount(setting: Setting) {
     let value = '';
+    this.addSetting = setting;
+    // From 1.13.0 on, Obsidian does this with `visible`.
+    if (!requireApiVersion('1.13.0')) setting.settingEl.toggle(this.hasAccount());
     setting
       .addText(text => {
         text.inputEl.setAttribute('aria-label', 'Username of the account to add');

@@ -30,7 +30,7 @@ export default class SteemitPlugin extends Plugin {
 
   readonly keys = new KeyStore({
     settings: () => this.settings ?? DEFAULT_SETTINGS,
-    update: change => this.updateSettings(change),
+    update: (change, needsFile) => this.updateSettings(change, needsFile),
     secrets: {
       getSecret: id => this.app.secretStorage.getSecret(id),
       setSecret: (id, secret) => this.app.secretStorage.setSecret(id, secret),
@@ -114,7 +114,8 @@ export default class SteemitPlugin extends Plugin {
 
   private async syncKey() {
     try {
-      if (lacksAccounts(await this.loadStored(), this.knownAccounts())) {
+      const stored = await this.loadStored();
+      if (stored && lacksAccounts(stored, this.knownAccounts())) {
         await this.updateSettings(() => ({}));
       }
       await this.keys.sync();
@@ -123,11 +124,10 @@ export default class SteemitPlugin extends Plugin {
     }
   }
 
-  private async loadStored(): Promise<SteemitPluginSettings> {
-    return {
-      ...DEFAULT_SETTINGS,
-      ...((await this.loadData()) as Partial<SteemitPluginSettings> | null),
-    };
+  /** What data.json holds, or null when there is no such file. */
+  private async loadStored(): Promise<SteemitPluginSettings | null> {
+    const stored = (await this.loadData()) as Partial<SteemitPluginSettings> | null;
+    return stored && { ...DEFAULT_SETTINGS, ...stored };
   }
 
   private knownAccounts() {
@@ -136,7 +136,10 @@ export default class SteemitPlugin extends Plugin {
   }
 
   async loadSettings() {
-    const stored = await this.loadStored();
+    const file = await this.loadStored();
+    // The file can be missing for a moment, for example while a sync tool replaces it.
+    if (!file && this.settings) return;
+    const stored = file ?? DEFAULT_SETTINGS;
     const known = this.knownAccounts();
     this.settings = withAccounts(stored, known);
     // Without a username that only an older version has written: it saves every letter typed.
@@ -146,11 +149,20 @@ export default class SteemitPlugin extends Plugin {
 
   /**
    * Changes only what `change` returns for the data.json of this moment, because another device may
-   * have written it. One at a time, so that two changes cannot undo each other.
+   * have written it. One at a time, so that two changes cannot undo each other. Without a file it
+   * starts from the settings in memory, or does nothing when `needsFile` is set.
    */
-  updateSettings(change: (current: Settings) => Partial<SteemitPluginSettings> | null) {
+  updateSettings(
+    change: (current: Settings) => Partial<SteemitPluginSettings> | null,
+    needsFile = false,
+  ) {
     const result = this.saving.then(async () => {
-      const current = withAccounts(await this.loadStored(), this.knownAccounts());
+      const stored = await this.loadStored();
+      if (!stored && needsFile) return false;
+      const current = withAccounts(
+        stored ?? this.settings ?? DEFAULT_SETTINGS,
+        this.knownAccounts(),
+      );
       const patch = change(current);
       if (!patch) return false;
       const next = { ...current, ...patch };

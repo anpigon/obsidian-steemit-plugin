@@ -7,6 +7,7 @@ import { Publisher } from '../helpers/publisher';
 import { parsePrivateKey, SignedTransaction, transactionDigest } from '../helpers/steem-crypto';
 import { postRecord, SteemitClient, SteemitContent } from '../helpers/steemit-client';
 import SteemitPlugin from '../main';
+import { DEFAULT_SETTINGS } from '../settings';
 import { RewardType } from '../types';
 import { SubmitConfirmModal } from '../ui/submit_confirm_modal';
 import { addObsidianDom } from './helpers/dom';
@@ -611,5 +612,70 @@ describe('Accounts in data.json', () => {
     ]);
     expect(file.data).toMatchObject({ category: 'new', tags: 'x' });
     expect(listed(file)).toEqual(['tester', 'second', 'third']);
+  });
+
+  describe('when the file is missing for a moment', () => {
+    const stored = {
+      username: 'tester',
+      category: 'kr',
+      tags: 'a',
+      rewardType: RewardType.SP,
+      password: 'old-value-of-0.4',
+      secretName: 'steemit-posting-key',
+    };
+
+    it('keeps everything, also an old password, when a setting is saved', async () => {
+      const { file, plugin } = await start(stored);
+      file.data = null;
+      await plugin.saveSettings({ tags: 'b' });
+      expect(file.data).toMatchObject({ ...stored, tags: 'b', accounts: [{ name: 'tester' }] });
+    });
+
+    it('keeps the settings of the running plugin, and writes nothing by itself', async () => {
+      const { file, plugin, saveData } = await start(stored);
+      const before = { ...plugin.settings };
+      saveData.mockClear();
+      file.data = null;
+      await plugin.onExternalSettingsChange();
+      expect(plugin.settings).toEqual(before);
+      expect(saveData).not.toHaveBeenCalled();
+    });
+
+    it('does not remove an old password whose key is in the Keychain', async () => {
+      const key = randomWif();
+      const markers = { tester: { name: 'n', publicKey: publicKeyOf(key), origin: 1 } };
+      const local = new Map<string, unknown>([['steemit-key-markers', markers]]);
+      const { file, plugin } = await start(null, local);
+      const secretStorage = { getSecret: () => key, setSecret: vi.fn() };
+      Object.assign(plugin.app, { secretStorage });
+      const old = { ...stored, password: key, keyNoticeShown: true };
+      plugin.settings = { ...DEFAULT_SETTINGS, ...old };
+
+      await plugin.onExternalSettingsChange();
+      expect(plugin.settings.password === key).toBe(true);
+      expect(file.data).toBeNull();
+
+      // The file is back.
+      file.data = old;
+      await plugin.onExternalSettingsChange();
+      expect(plugin.settings.password).toBe('');
+    });
+
+    it('starts with the defaults when the plugin starts, and does not write over the file', async () => {
+      const local = new Map<string, unknown>([['steemit-accounts', [{ name: 'tester' }]]]);
+      const { file, plugin, saveData } = await start(null, local);
+      expect(plugin.settings).toMatchObject({ ...DEFAULT_SETTINGS, username: '' });
+      expect(saveData).not.toHaveBeenCalled();
+      file.data = stored;
+      await plugin.onExternalSettingsChange();
+      expect(plugin.settings).toMatchObject(stored);
+    });
+
+    it('starts a first install with the defaults', async () => {
+      const { file, plugin } = await start(null);
+      expect(plugin.settings).toMatchObject(DEFAULT_SETTINGS);
+      await plugin.saveSettings({ tags: 'b' });
+      expect(file.data).toMatchObject({ ...DEFAULT_SETTINGS, tags: 'b' });
+    });
   });
 });

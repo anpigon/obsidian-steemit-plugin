@@ -15,9 +15,13 @@ export interface KeySettings extends AccountSettings {
 
 export interface KeyStoreDeps {
   settings: () => KeySettings;
-  /** Re-reads data.json and saves what `change` returns for it. `null` changes nothing. */
+  /**
+   * Re-reads data.json and saves what `change` returns for it. `null` changes nothing, and neither
+   * does a missing file when `needsFile` is set.
+   */
   update: (
     change: (current: ReturnType<typeof withAccounts<KeySettings>>) => Partial<KeySettings> | null,
+    needsFile?: boolean,
   ) => Promise<boolean>;
   secrets: {
     getSecret(id: string): string | null;
@@ -390,8 +394,10 @@ export class KeyStore {
         deps.notify(MESSAGES.differs);
       } else if (marker.origin !== deps.startedAt) {
         // The app has restarted since the key was stored, so it was read back from disk.
-        const removed = await deps.update(current =>
-          current.password === legacy ? { password: '', passwordAccount: undefined } : null,
+        const removed = await deps.update(
+          current =>
+            current.password === legacy ? { password: '', passwordAccount: undefined } : null,
+          true,
         );
         if (removed) {
           this.saveMarker(account, { ...marker, replaces: undefined });

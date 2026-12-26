@@ -22,8 +22,15 @@ vi.mock('obsidian', () => {
     private readonly descEl: HTMLElement;
     private readonly controlEl: HTMLElement;
 
+    readonly settingEl: HTMLElement;
+
     constructor(containerEl: HTMLElement) {
-      const settingEl = add(containerEl, 'div');
+      const settingEl = Object.assign(add(containerEl, 'div'), {
+        toggle(this: HTMLElement, show: boolean) {
+          this.hidden = !show;
+        },
+      });
+      this.settingEl = settingEl;
       this.nameEl = add(settingEl, 'div');
       this.descEl = add(settingEl, 'div');
       this.controlEl = add(settingEl, 'div');
@@ -467,6 +474,41 @@ describe('Settings tab', () => {
     });
   });
 
+  describe('the row that adds an account', () => {
+    const none = { username: '', password: '' };
+
+    it('appears after the first username, without a redraw', async () => {
+      const { tab } = makeTab(none);
+      tab.display();
+      const keyBox = tab.containerEl.querySelector('input[type="password"]');
+      expect(row(tab, 'Add another account')?.hidden).toBe(true);
+
+      await typeUsername(tab, 'first');
+
+      expect(row(tab, 'Add another account')?.hidden).toBe(false);
+      expect(tab.containerEl.querySelector('input[type="password"]')).toBe(keyBox);
+    });
+
+    it('is left to Obsidian on 1.13.0 and later', async () => {
+      mockRequireApiVersion.mockReturnValue(true);
+      const { tab } = makeTab(none);
+      const visible = () => {
+        const definition = tab
+          .getSettingDefinitions()
+          .find(({ name }) => name === 'Add another account');
+        return definition?.visible?.();
+      };
+      tab.refreshDomState = vi.fn();
+      tab.display();
+      expect(visible()).toBe(false);
+
+      await typeUsername(tab, 'first');
+
+      expect(visible()).toBe(true);
+      expect(tab.refreshDomState).toHaveBeenCalled();
+    });
+  });
+
   describe('several accounts', () => {
     const two = { password: '', accounts: [{ name: 'author' }, { name: 'second' }] };
 
@@ -553,7 +595,8 @@ describe('Settings tab', () => {
       expect(openModals.at(-1)?.textContent).toContain('There is no default account after this');
       await press(openModals.at(-1), 'Remove');
       expect(plugin.settings).toMatchObject({ username: '', accounts: [] });
-      expect(rows(tab)[2].name).toBe('Add an account');
+      expect(row(tab, 'Username')).toBeDefined();
+      expect(row(tab, 'Add another account')?.hidden).toBe(true);
     });
 
     it('lists the accounts when an older version cleared the username', () => {
