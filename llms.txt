@@ -2,17 +2,21 @@
 
 > The Steemit plugin for Obsidian is a community plugin that publishes the current Markdown note to the Steemit blockchain blogging platform. You choose the title, tags and rewards before publishing, and the post is signed on your computer with your posting key.
 
-Version 0.5.0, checked on 2026-12-23. Community plugin by anpigon, MIT license. Not an official Obsidian or Steemit product.
+Version 0.7.0, checked on 2026-12-26. Community plugin by anpigon, MIT license. Not an official Obsidian or Steemit product.
 
 ## Facts
 - Publish from your note: Run one command, check the details, press Publish.
-- Pick a community: Post to your blog or to a community you subscribe to. A category set in the note or in settings is used as is.
+- Pick a community: Post to your blog or to a community you subscribe to. A category in the note or in settings is selected for you, and you can change it for a new post.
 - Tags and rewards: Set defaults once. Choose 50/50, 100% Power Up, or decline payout.
 - Comments stay out: %% comments %% are not published, except inside code.
-- Properties are settings: title, tags, category and permlink are read from the note and written back after publishing.
+- Properties are settings: title, tags, category and permlink are read from the note and written back after publishing, together with url and steemit-record.
 - Links that keep working: A wikilink to a note you have published becomes a Steemit link.
-- Dataview results: With Dataview installed, queries are published as their results.
+- Dataview results: With Dataview installed, queries are published as their results. The publish window warns you if a result may show something from a %% comment.
 - Import a post: Put a post URL in the url property and pull it into the note. This replaces the note’s content.
+- Change a published post: The publish window tells you whether you are about to create a new post or update one you already have.
+- Several accounts: Give each account its own posting key in the settings, and choose the account in the publish window.
+- Open the post: The address is saved in the note as url, unless url holds another address. “Open published post” opens the post in your browser.
+- Check your key: “Check key” in the settings tells you whether the stored key is a posting key of your account.
 - Desktop only. Needs Obsidian 1.11.4 or later. Older versions of Obsidian stay on plugin version 0.4.6, which keeps the key differently.
 - On a desktop, Obsidian encrypts it with the protection of the operating system when that is available, and stores it unencrypted when it is not.
 - Other plugins in the same vault can read it.
@@ -23,14 +27,16 @@ Version 0.5.0, checked on 2026-12-23. Community plugin by anpigon, MIT license. 
 ## Questions
 - Which key do I enter? Your private posting key. Not your master password, active key or owner key. The plugin compares a key you enter with your account’s public keys and saves only a posting key.
 - Where is my key kept? In Obsidian’s Keychain on this device, not in the vault. Obsidian encrypts it when the operating system offers that, and stores it unencrypted when it does not. Other plugins in the same vault can read it.
-- Are comments always removed? Text between %% and %% is left out, on its own lines or inside a sentence. The exception is code: %% in a code block, inline code, or a line indented 4 spaces or more that reads as code is published. An unclosed comment hides the rest of the note.
+- Are comments always removed? Text between %% and %% is left out, on its own lines or inside a sentence. The exception is code: %% in a code block, inline code, or a line indented 4 spaces or more that reads as code is published. An unclosed comment hides the rest of the note. A Dataview query can still show a field, tag or link from a comment, and the publish window warns you when it finds one.
 - Are images uploaded? No. Images in your vault are not uploaded. Use Markdown links to images that are already online.
 - Does it work on mobile? No. The plugin is for desktop only.
-- Why is the community list disabled? A category in the note, or a default category in settings, locks the list. Leave both empty to choose in the window.
+- Why is the community list disabled? You already have a post with this permlink, and Steem does not let an update change its community. The list can also be fixed when the plugin cannot tell whether the post from this note still exists. For a new post you can choose, even if the note or the settings have a category.
+- Can I change a post I already published? Yes. Edit the note and publish it again with the same account and permlink. The button in the window then says “Update”, and the title, text and tags of the post are replaced. Its community or main tag and its rewards stay as they are. If the post was changed on Steemit since you last published the note, the window warns you that those changes will be lost.
+- Can I use several accounts? Yes. Add them in the settings, each with its own posting key, and choose a default account. The publish window shows the account that will publish. It starts with the account the note was published from, if that is known, and you can choose another one. The default category, tags and rewards are the same for all accounts.
 - How do I write tags? At least one is required. Separate them with spaces or commas, or use a list property.
 - Can I import a post? Yes. Put an address such as https://steemit.com/@author/permlink in the note’s url property and run “Import from URL”. It replaces the note’s content, so use a new note. If there is no such post, the note is left as it was.
 - I used an older version. What changes? Your key is checked and moved to the Keychain, then removed from the settings file after you restart Obsidian. On your other devices you enter it again. If your vault was ever public or shared, change your posting key.
-- What does it send, and what does it cost? It is open source under the MIT license and collects no telemetry. It talks to api.steemit.com to list your communities, check your key, publish and import. A link to the plugin is added to the end of each post.
+- What does it send, and what does it cost? It is free and open source under the MIT license and collects no telemetry. It talks to api.steemit.com to list your communities, check your key, look for a post you already have with the same permlink, publish and import. A link to the plugin is added to the end of each post.
 - Is this an official Obsidian product? No. It is a community plugin made by anpigon.
 
 ## Links
