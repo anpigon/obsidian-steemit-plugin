@@ -60,8 +60,7 @@ type RPCResponse<T> = SteemitRPCError | { result: T };
 const STEEM_RPC_SERVER_LIST = ['https://api.steemit.com'];
 const EXPIRE_TIME = 60 * 1000;
 
-const formatValue = (value: unknown) =>
-  typeof value === 'string' ? value : JSON.stringify(value);
+const formatValue = (value: unknown) => (typeof value === 'string' ? value : JSON.stringify(value));
 
 /** The message of a failed chain assertion: its format string, filled in from its data. */
 function stackMessage(data: unknown): string | undefined {
@@ -151,6 +150,8 @@ export class SteemitClient {
     readonly username: string = '',
     private readonly postingKey: string = '',
     private readonly appName: string = 'obsidian-steemit',
+    /** Called right before a post is signed and sent. It stops that by throwing an error. */
+    private readonly beforeSending: () => void = () => {},
   ) {}
 
   /** The only place where anything is sent to Steem. */
@@ -240,6 +241,8 @@ export class SteemitClient {
 
     const props = await this.call<ChainProperties>('get_dynamic_global_properties', []);
     const blockId = hexToBytes(props.head_block_id);
+    // The settings may have changed while the node was answering.
+    this.beforeSending();
     const transaction = signTransaction(
       {
         expiration: new Date(Date.parse(`${props.time}Z`) + EXPIRE_TIME).toISOString().slice(0, -5),

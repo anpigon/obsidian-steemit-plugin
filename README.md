@@ -13,7 +13,7 @@ Post directly to your Steemit from Obsidian.
 
 ## Account and network use
 
-Publishing requires a Steemit account and its private posting key. Importing a post from a URL does not. The plugin connects to https://api.steemit.com (the Steemit API) to load the user's community list when the publish dialog opens, to look up whether you already have a post with the permlink in that dialog (only the username and the permlink are sent), to publish the post (signed locally with the posting key, the key itself is not sent), to fetch a post when importing from a URL, and to read an account's public keys so that its posting key can be checked (only the username is sent). That check runs when you enter a key, when you select **Check key**, before the publish window opens, when a key stored by an older version is moved, and when the Keychain has a secret that may hold the key of an account without one, which is looked for when Obsidian starts and when you add an account. No telemetry is collected. A footer linking to the plugin is appended to published posts.
+Publishing requires a Steemit account and its private posting key. Importing a post from a URL does not. The plugin connects to https://api.steemit.com (the Steemit API) to load the community list of the account in the publish window, to look up whether that account already has a post with the permlink in that window (only the username and the permlink are sent), to publish the post (signed locally with the posting key, the key itself is not sent), to fetch a post when importing from a URL, and to read an account's public keys so that its posting key can be checked (only the username is sent). That check runs when you enter a key, when you select **Check key**, before the publish window opens, when you choose an account in it, when a key stored by an older version is moved, and when the Keychain has a secret that may hold the key of an account without one, which is looked for when Obsidian starts, when you add an account and before you publish from it. An account that is not in your settings is not looked up in the publish window. No telemetry is collected. A footer linking to the plugin is appended to published posts.
 
 ## Where your posting key is kept
 
@@ -28,7 +28,7 @@ The plugin needs Obsidian 1.11.4 or later. The key is kept in Obsidian's Keychai
 
 **Check key** in the settings compares the stored key with its username and tells you what is wrong, if anything. Use it after you change the username or change your keys on Steemit.
 
-The key is also checked before the publish window opens. The window does not open when there is no such account, or when the key does not belong to the account or is not a posting key. When Steem cannot be reached, the plugin says that the key could not be checked, and you can still publish. A valid result is used again for up to 10 minutes, as long as the username and the key stay the same. The plugin never removes a key because of a check.
+The key is also checked before you can publish. With one account, the publish window does not open when there is no such account, or when the key does not belong to the account or is not a posting key. With several accounts, the window opens and tells you what is wrong, and you can choose another account there. When Steem cannot be reached, the plugin says that the key could not be checked, and you can still publish. A valid result is used again for up to 10 minutes, as long as the username and the key stay the same. The plugin never removes a key because of a check.
 
 ### Keys from older versions
 
@@ -36,7 +36,17 @@ If you used an older version, the key in `data.json` is checked and copied to th
 
 ## Several accounts
 
-Enter another username under **Add another account** in the settings. The page then lists your accounts. Each has its own posting key, and its row shows whether that key is on this device. Notes are published from the default account, which you choose with **Set as default**. Category, tags and rewards are the same for all accounts.
+Enter another username under **Add another account** in the settings. The page then lists your accounts. Each has its own posting key, and its row shows whether that key is on this device. One of them is the default account, which you choose with **Set as default**. Category, tags and rewards are the same for all accounts.
+
+The publish window shows the account that will publish, and you can choose another one there. What you typed is kept. The window starts with the account of the note:
+
+1. The account in `steemit-record`, which the plugin saves in the note's properties after publishing.
+2. Without a `steemit-record`, the account in `url`, if that is a post on Steemit with the note's `permlink` and the account is in your settings.
+3. Otherwise the default account.
+
+If the account of the note is not in your settings, or has no usable key on this device, the window says so and cannot publish until you choose another account. If you choose an account other than that of the note, the window warns you: this creates or changes a post of the chosen account, and the post of the other account stays as it is. Afterwards the note belongs to the account that published it. If the account is removed or its key changes while the window is open, nothing is sent.
+
+A link to another note that has a `permlink` but no `url` points to the account of that note, or to the default account if that is unknown.
 
 The list of accounts is in `data.json`, so it can be synced, but the keys are not. An account can say "No key on this device" until you enter its key there.
 
@@ -50,17 +60,19 @@ You can go back to one of these versions yourself. It uses the default account a
 
 The publish window looks up the permlink and tells you what will happen. The check runs again when you press the button, and nothing is sent if its result has changed.
 
+The window looks for a post of the account that it shows.
+
 - **Publish**: you have no post with this permlink, so a new one is created.
 - **Update**: you already have a post with this permlink. The window links to it, and its title, text and tags are replaced. The community or main tag and the rewards of the post stay as they are, and so does metadata that other apps have set, such as the thumbnail.
-- **Publish anyway** or **Update anyway**: the window shows a warning. For example, the check failed, so it is not known whether the post exists, the post may include private text, or the post that was published from this note was not found. That post may have been removed, or published only moments ago, so publishing creates a new post or replaces it.
+- **Publish anyway** or **Update anyway**: the window shows a warning. For example, the note was published from another account, the check failed, so it is not known whether the post exists, the post may include private text, or the post that was published from this note was not found. That post may have been removed, or published only moments ago, so publishing creates a new post or replaces it.
 
-After publishing, the plugin saves a short fingerprint of the post in the note's `steemit-record` property. If the post on Steemit was changed since then, for example on the website, the window warns you that those changes will be lost. Without the property there is no such warning. **Import from URL** renews it when you import your own post.
+After publishing, the plugin saves a short fingerprint of the post in the note's `steemit-record` property. If the post on Steemit was changed since then, for example on the website, the window warns you that those changes will be lost. Without the property there is no such warning. **Import from URL** renews it when you import a post of one of your accounts.
 
 ## The address of a post
 
 After publishing, the notice links to the post, and its address is saved as `url` in the note's properties. If you publish the note again under a new permlink, a `url` that points to its previous post changes to the new address. The plugin finds the previous post in `steemit-record`. Any other `url` stays as it is, for example the address of another site. If it points to another Steemit post, a notice tells you.
 
-**Open published post** opens the `url` of the note if it is a Steemit post, and otherwise the post with the note's `permlink` in the default account.
+**Open published post** opens the `url` of the note if it is a Steemit post, and otherwise the post with the note's `permlink` in the account of the note, or in the default account if that is unknown (see [Several accounts](#several-accounts)).
 
 ## Plugin Options
 
