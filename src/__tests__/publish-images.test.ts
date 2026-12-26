@@ -1,0 +1,753 @@
+import { secp256k1 } from '@noble/curves/secp256k1.js';
+import { sha256 } from '@noble/hashes/sha2.js';
+import { concatBytes, hexToBytes, utf8ToBytes } from '@noble/hashes/utils.js';
+import { MarkdownView, request, requestUrl, RequestUrlParam, TFile } from 'obsidian';
+import { ImageUrls } from '../helpers/image-upload';
+import { publicKeyOf } from '../helpers/key-store';
+import { CommentOperation, parsePrivateKey, SignedTransaction } from '../helpers/steem-crypto';
+import SteemitPlugin from '../main';
+import { SubmitConfirmModal } from '../ui/submit_confirm_modal';
+import { addObsidianDom } from './helpers/dom';
+import { GPS, located, pngOf, types } from './helpers/images';
+import { randomWif } from './helpers/wif';
+
+const mockNotice = vi.hoisted(() => vi.fn());
+
+vi.mock('obsidian', async () => ({
+  ...(await import('./helpers/obsidian-ui')).obsidianUi(mockNotice),
+  Plugin: class {
+    manifest = { id: 'obsidian-steemit', version: 'test' };
+  },
+  PluginSettingTab: class {},
+  MarkdownView: class {
+    constructor(
+      readonly file: object,
+      readonly getViewData: () => string,
+    ) {}
+  },
+  getLinkpath: (path: string) => path,
+}));
+
+addObsidianDom();
+
+const settle = async () => {
+  for (let i = 0; i < 40; i++) await new Promise(resolve => setTimeout(resolve));
+};
+const names = ['tester', 'second'];
+/** A PNG file for each text, and an SVG file as it is. */
+const bytesOf = (content: string | Uint8Array) => {
+  if (typeof content !== 'string') return content.slice();
+  return content.startsWith('<') ? utf8ToBytes(content) : pngOf(content);
+};
+
+/** The plugin with a vault. `request` and `requestUrl` answer, so nothing leaves the test. */
+async function setup(body: string, files: Record<string, string | Uint8Array> = {}) {
+  const keys = Object.fromEntries(names.map(name => [name, randomWif()]));
+  const secrets = new Map(names.map(name => [`key-${name}`, keys[name]]));
+  const markers = Object.fromEntries(
+    names.map(name => [
+      name,
+      { name: `key-${name}`, publicKey: publicKeyOf(keys[name]), origin: 1 },
+    ]),
+  );
+  const local = new Map<string, unknown>([['steemit-key-markers', markers]]);
+  const frontMatter: Record<string, unknown> = { permlink: 'p', tags: 'a' };
+  const vault = new Map(
+    Object.entries(files).map(([path, content]) => [
+      path,
+      { path, extension: path.split('.').pop(), content } as unknown as TFile & {
+        content: string | Uint8Array;
+      },
+    ]),
+  );
+  /** The open editors. */
+  const views: MarkdownView[] = [];
+  let data: object = { username: 'tester', password: '', accounts: names.map(name => ({ name })) };
+  const plugin = new (SteemitPlugin as unknown as new () => SteemitPlugin)();
+  Object.assign(plugin, {
+    app: {
+      secretStorage: {
+        getSecret: (id: string) => secrets.get(id) ?? null,
+        setSecret: (id: string, value: string) => secrets.set(id, value),
+      },
+      loadLocalStorage: (id: string) => local.get(id) ?? null,
+      saveLocalStorage: (id: string, value: unknown) => local.set(id, value),
+      workspace: { getLeavesOfType: () => views.map(view => ({ view })) },
+      vault: {
+        read: async () => {
+          if (body === 'deleted') throw new Error('ENOENT');
+          return body;
+        },
+        getMarkdownFiles: () => [],
+        getFileByPath: (path: string) => vault.get(path) ?? null,
+        readBinary: async (file: { content: string | Uint8Array }) => {
+          if (file.content === 'locked') throw new Error('EBUSY');
+          return bytesOf(file.content).buffer;
+        },
+      },
+      metadataCache: {
+        getFileCache: () => ({ frontmatter: frontMatter }),
+        getFirstLinkpathDest: (path: string) => vault.get(path) ?? null,
+      },
+      fileManager: {
+        processFrontMatter: async (_file: TFile, change: (value: object) => void) =>
+          change(frontMatter),
+      },
+    },
+    loadData: async () => data,
+    saveData: async (value: object) => void (data = value),
+  });
+  await plugin.loadSettings();
+
+  const posts: CommentOperation[] = [];
+  const node = { post: null as CommentOperation | null };
+  const respond = (method: string, params: unknown[]) => {
+    switch (method) {
+      case 'condenser_api.get_accounts': {
+        const wif = keys[(params as string[][])[0][0]];
+        const none = { key_auths: [] };
+        const posting = { key_auths: [[publicKeyOf(wif), 1]] };
+        return [{ owner: none, active: none, posting, memo_key: '' }];
+      }
+      case 'bridge.list_all_subscriptions':
+        return [];
+      case 'get_content':
+        return node.post?.author === params[0]
+          ? { ...node.post, category: node.post?.parent_permlink }
+          : { author: '' };
+      case 'get_dynamic_global_properties':
+        return {
+          head_block_number: 1,
+          head_block_id: '00'.repeat(20),
+          time: '2026-01-01T00:00:00',
+        };
+      case 'broadcast_transaction_synchronous':
+        node.post = (params[0] as SignedTransaction).operations[0][1] as CommentOperation;
+        posts.push(node.post);
+        return { id: 'stub', expired: false };
+    }
+    throw new Error(`unexpected ${method}`);
+  };
+  vi.mocked(request)
+    .mockReset()
+    .mockImplementation((async ({ body: json }: RequestUrlParam) => {
+      const call = JSON.parse(json as string) as { method: string; params: unknown[] };
+      const [method, params] =
+        call.method === 'call'
+          ? (call.params.slice(1) as [string, unknown[]])
+          : [call.method, call.params];
+      return JSON.stringify({ result: respond(method, params) });
+    }) as typeof request);
+
+  /** What the image host received, and by which key it was signed. */
+  const uploads: { content: string; username: string; key: Uint8Array }[] = [];
+  /** The bodies of the requests, as they are. */
+  const requests: Buffer[] = [];
+  const host = {
+    answer: async (content: string): Promise<{ status: number; text: string }> => ({
+      status: 200,
+      text: JSON.stringify({ url: `https://host/${content}` }),
+    }),
+  };
+  vi.mocked(requestUrl)
+    .mockReset()
+    .mockImplementation((async ({ url, body: form }: RequestUrlParam) => {
+      const sent = Buffer.from(form as ArrayBuffer);
+      requests.push(sent);
+      const image = sent.subarray(sent.indexOf('\r\n\r\n') + 4, sent.lastIndexOf('\r\n--'));
+      const content = /IDAT(\w+).{8}IEND/s.exec(image.toString('latin1'))?.[1] ?? 'other';
+      const [, , , username, signature] = url.split('/');
+      const compact = hexToBytes(signature);
+      compact[0] -= 31;
+      const digest = sha256(
+        concatBytes(utf8ToBytes('ImageSigningChallenge'), new Uint8Array(image)),
+      );
+      const key = secp256k1.recoverPublicKey(compact, digest, { prehash: false });
+      uploads.push({ content, username, key });
+      return host.answer(content);
+    }) as unknown as typeof requestUrl);
+
+  const windows: SubmitConfirmModal[] = [];
+  vi.spyOn(SubmitConfirmModal.prototype, 'open').mockImplementation(function (
+    this: SubmitConfirmModal,
+  ) {
+    windows.unshift(this);
+    this.onOpen();
+  });
+  const el = <T extends HTMLElement>(selector: string) =>
+    windows[0].contentEl.querySelector(selector) as T;
+  const note = { basename: 'note', path: 'note.md' } as TFile;
+  const open = async () => {
+    await plugin.publishSteemit(note);
+    await settle();
+  };
+  const press = async () => {
+    el<HTMLButtonElement>('.mod-cta').click();
+    await settle();
+  };
+  return {
+    plugin,
+    keys,
+    secrets,
+    vault,
+    /** Opens the note, with a text that may not be saved yet. */
+    edit: (text: () => string) => {
+      const View = MarkdownView as unknown as new (file: TFile, text: () => string) => MarkdownView;
+      views.push(new View(note, text));
+    },
+    local,
+    frontMatter,
+    node,
+    host,
+    posts,
+    uploads,
+    requests,
+    contents: () => uploads.map(({ content }) => content),
+    open,
+    press,
+    publish: async () => {
+      await open();
+      await press();
+    },
+    setBody: (text: string) => (body = text),
+    text: () => windows[0].contentEl.textContent ?? '',
+    items: () => Array.from(windows[0].contentEl.querySelectorAll('li'), li => li.textContent),
+    button: () => el<HTMLButtonElement>('.mod-cta').textContent,
+    toggle: () => el<HTMLInputElement>('[data-name="Upload images"] input'),
+    turnOff: async () => {
+      const toggle = el<HTMLInputElement>('[data-name="Upload images"] input');
+      toggle.checked = false;
+      toggle.dispatchEvent(new Event('change'));
+      await settle();
+    },
+    choose: async (name: string) => {
+      const select = el<HTMLSelectElement>('[data-name="Account"] select');
+      select.value = name;
+      select.dispatchEvent(new Event('change'));
+      await settle();
+    },
+  };
+}
+
+const notices = () => mockNotice.mock.calls.map(([text]) => text as string);
+const bodyOf = (post: CommentOperation) => post.body.split('\n\n<center>')[0];
+
+beforeEach(() => {
+  mockNotice.mockClear();
+  vi.spyOn(console, 'warn')
+    .mockClear()
+    .mockImplementation(() => undefined);
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+});
+
+describe('the publish window', () => {
+  it('lists each image and uploads nothing before the button is pressed', async () => {
+    const t = await setup(
+      '![[a.png]] ![x](a.png) ![[b.JPG]] ![[c.svg]] ![[gone.png]] ![[locked.gif]] %%![[d.png]]%% `![[e.png]]` ![[note]] ![[f.pdf]]',
+      {
+        'a.png': 'A',
+        'b.JPG': 'B',
+        'c.svg': '<svg/>',
+        'd.png': 'D',
+        'e.png': 'E',
+        'f.pdf': 'F',
+        'locked.gif': 'locked',
+      },
+    );
+    await t.open();
+    expect(t.items()).toEqual([
+      'a.png',
+      'b.JPG',
+      'c.svg (this type is not supported)',
+      'gone.png (not found)',
+      'locked.gif (could not be read)',
+    ]);
+    expect(t.text()).toContain('The pictures themselves are public');
+    expect(t.text()).toContain('location and other hidden metadata');
+    expect(t.toggle().checked).toBe(true);
+    expect(requestUrl).not.toHaveBeenCalled();
+
+    await t.press();
+    expect(t.contents()).toEqual(['A', 'B']);
+    expect(bodyOf(t.posts[0])).toBe(
+      '![](https://host/A) ![x](https://host/A) ![](https://host/B) ![[c.svg]] !gone.png ![[locked.gif]]  `![[e.png]]` !note ![[f.pdf]]',
+    );
+  });
+
+  it('shows nothing about images for a note without them', async () => {
+    const t = await setup('Text ![x](https://example.com/a.png) ![[note]]');
+    await t.open();
+    expect(t.toggle()).toBeNull();
+    expect(t.text()).not.toContain('image');
+  });
+
+  it('has no switch when no image can be uploaded', async () => {
+    const t = await setup('![[c.svg]]', { 'c.svg': '<svg/>' });
+    await t.open();
+    expect(t.toggle()).toBeNull();
+    expect(t.items()).toEqual(['c.svg (this type is not supported)']);
+    await t.press();
+    expect(t.posts).toHaveLength(1);
+    expect(requestUrl).not.toHaveBeenCalled();
+  });
+
+  it('publishes the text as it is when the upload is turned off', async () => {
+    const t = await setup('![[a.png|cat]] [[missing|name]]', { 'a.png': 'A' });
+    await t.open();
+    await t.turnOff();
+    expect(t.items()).toEqual([]);
+    expect(t.text()).toContain('Nothing is uploaded');
+    await t.press();
+    expect(requestUrl).not.toHaveBeenCalled();
+    expect(bodyOf(t.posts[0])).toBe('![[a.png|cat]] name');
+  });
+});
+
+describe('hidden data', () => {
+  it.each(types)('of a %s file is not in the request', async type => {
+    // The name does not say what the file is.
+    const t = await setup('![[photo.PNG]]', { 'photo.PNG': located[type].file });
+    await t.publish();
+    expect(t.posts).toHaveLength(1);
+    const [sent] = t.requests;
+    const mime = type === 'jpg' ? 'jpeg' : type;
+    expect(sent.toString('latin1')).toContain(
+      `filename="image.${type}"\r\nContent-Type: image/${mime}\r\n\r\n`,
+    );
+    expect(sent.includes(Buffer.from(located[type].clean))).toBe(true);
+    const hidden = [
+      GPS,
+      'LEAK',
+      '12.3456',
+      '65.4321',
+      'ns.adobe.com',
+      'XMP',
+      'MPF',
+      '8BIM',
+      'ftyp',
+    ];
+    for (const text of hidden) expect(sent.includes(text), String(text)).toBe(false);
+    // The key that `setup` checks belongs to these bytes, and the file is still what it was.
+    expect(t.uploads[0].key).toEqual(secp256k1.getPublicKey(parsePrivateKey(t.keys.tester)));
+    expect(t.vault.get('photo.PNG')?.content).toEqual(located[type].file);
+  });
+
+  it('is not uploaded with a file that is damaged', async () => {
+    const file = located.jpg.file.slice(0, 300);
+    const t = await setup('![[bad.jpg]] ![[a.png]]', { 'bad.jpg': file, 'a.png': 'A' });
+    await t.open();
+    expect(t.items()).toEqual([
+      'a.png',
+      'bad.jpg (damaged or incomplete, so hidden data cannot be removed)',
+    ]);
+    await t.press();
+    expect(t.contents()).toEqual(['A']);
+    expect(bodyOf(t.posts[0])).toBe('![[bad.jpg]] ![](https://host/A)');
+  });
+
+  it('does not make the same picture another one', async () => {
+    const t = await setup('![[a.jpg]]', { 'a.jpg': located.jpg.file });
+    await t.publish();
+    t.vault.get('a.jpg')!.content = located.jpg.clean;
+    await t.open();
+    expect(t.text()).toContain('not uploaded again');
+    await t.press();
+    expect(t.requests).toHaveLength(1);
+    expect(t.posts).toHaveLength(2);
+  });
+
+  it('stops the post when the file is damaged after it was listed', async () => {
+    const t = await setup('![[a.png]]', { 'a.png': 'A' });
+    await t.open();
+    t.vault.get('a.png')!.content = bytesOf('A').slice(0, 40);
+    await t.press();
+    expect(t.requests).toEqual([]);
+    expect(t.posts).toEqual([]);
+    expect(notices().at(-1)).toContain('"a.png" can no longer be uploaded: damaged');
+  });
+});
+
+describe('Dataview', () => {
+  it('uploads an image that a query result shows, after listing it', async () => {
+    const dataviewWindow = window as unknown as { DataviewAPI?: object };
+    dataviewWindow.DataviewAPI = {
+      tryQuery: async () => ({ type: 'table', headers: ['x'], values: [['![[a.png\\|100]]']] }),
+      markdownTable: (headers: string[], values: string[][]) =>
+        `| ${headers[0]} |\n| - |\n| ${values[0][0]} |`,
+    };
+    const t = await setup('```dataview\nTABLE x\n```', { 'a.png': 'A' });
+    await t.open();
+    delete dataviewWindow.DataviewAPI;
+    expect(t.items()).toEqual(['a.png']);
+    await t.press();
+    expect(bodyOf(t.posts[0])).toBe('| x |\n| - |\n| ![](https://host/A) |');
+  });
+});
+
+// What Dataview 0.5.68 gives for the fields `![[pics/Secret.png]]`, `![[pics/Secret.png|My cat]]`,
+// `![[pics/Secret.png#center]]`, `![[pics/Secret.png|300]]`, and text with `![[pics/Secret.png]]`
+// or with `![[pics/Secret.png\\|My cat]]`.
+describe('the name of a file as its label', () => {
+  const shown = '![](https://host/A)';
+  const cat = '![My cat](https://host/A)';
+
+  it.each([
+    [
+      'a list',
+      [
+        '- [[items/a.md|a]]: ![[pics/Secret.png|Secret.png]]',
+        '- [[items/b.md|b]]: ![[pics/Secret.png|My cat]]',
+        '- [[items/c.md|c]]: ![[pics/Secret.png#center|Secret.png > center]]',
+        '- [[items/d.md|d]]: ![[pics/Secret.png|300]]',
+        '- [[items/e.md|e]]: see ![[pics/Secret.png]] text',
+        '- [[items/f.md|f]]: x ![[pics/Secret.png\\|My cat]] y',
+      ],
+      [
+        `- a: ${shown}`,
+        `- b: ${cat}`,
+        `- c: ${shown}`,
+        `- d: ${shown}`,
+        `- e: see ${shown} text`,
+        `- f: x ${cat} y`,
+      ],
+    ],
+    [
+      'a table',
+      [
+        '| n | img |',
+        '| - | --- |',
+        '| 1 | ![[pics/Secret.png\\|Secret.png]] |',
+        '| 2 | ![[pics/Secret.png\\|My cat]] |',
+        '| 3 | ![[pics/Secret.png#center\\|Secret.png > center]] |',
+        '| 4 | ![[pics/Secret.png\\|300]] |',
+        '| 5 | see ![[pics/Secret.png]] text |',
+        '| 6 | x ![[pics/Secret.png\\\\|My cat]] y |',
+      ],
+      [
+        '| n | img |',
+        '| - | --- |',
+        `| 1 | ${shown} |`,
+        `| 2 | ${cat} |`,
+        `| 3 | ${shown} |`,
+        `| 4 | ${shown} |`,
+        `| 5 | see ${shown} text |`,
+        `| 6 | x ${cat} y |`,
+      ],
+    ],
+  ])('is not published from %s of Dataview', async (_kind, rows, expected) => {
+    const dataviewWindow = window as unknown as { DataviewAPI?: object };
+    dataviewWindow.DataviewAPI = {
+      tryQuery: async () => ({ type: 'list', values: [] }),
+      markdownList: () => rows.join('\n'),
+    };
+    const t = await setup('```dataview\nLIST\n```', { 'pics/Secret.png': 'A' });
+    await t.open();
+    delete dataviewWindow.DataviewAPI;
+    expect(t.items()).toEqual(['pics/Secret.png']);
+    await t.press();
+    expect(bodyOf(t.posts[0])).toBe(expected.join('\n'));
+  });
+
+  it('is not published from an embed written by hand', async () => {
+    const t = await setup(
+      '![[pics/Secret.png|secret]] ![SECRET.PNG](pics/Secret.png) ![[pics/Secret.png|A secret]]',
+      { 'pics/Secret.png': 'A' },
+    );
+    await t.publish();
+    expect(bodyOf(t.posts[0])).toBe(`${shown} ${shown} ![A secret](https://host/A)`);
+  });
+});
+
+describe('uploading', () => {
+  const two = { 'a.png': 'A', 'b.png': 'B' };
+
+  it('signs with the key of the account that publishes', async () => {
+    const t = await setup('![[a.png]]', two);
+    await t.open();
+    await t.choose('second');
+    await t.press();
+    expect(t.uploads).toEqual([
+      {
+        content: 'A',
+        username: 'second',
+        key: secp256k1.getPublicKey(parsePrivateKey(t.keys.second)),
+      },
+    ]);
+    expect(t.posts[0].author).toBe('second');
+  });
+
+  it('uploads one after another and shows the progress', async () => {
+    const t = await setup('![[a.png]] ![[b.png]]', two);
+    const waiting: (() => void)[] = [];
+    const { answer } = t.host;
+    t.host.answer = async content => {
+      await new Promise<void>(resolve => waiting.push(resolve));
+      return answer(content);
+    };
+    await t.publish();
+    expect(t.contents()).toEqual(['A']);
+    expect(notices()).toEqual(['Uploading image 1 of 2: a.png']);
+    await t.open();
+    expect(notices()[1]).toContain('still being published');
+    waiting[0]();
+    await settle();
+    expect(t.contents()).toEqual(['A', 'B']);
+    expect(t.posts).toEqual([]);
+    waiting[1]();
+    await settle();
+    expect(notices()).toContain('Uploading image 2 of 2: b.png');
+    expect(t.posts).toHaveLength(1);
+  });
+
+  it('publishes nothing after a failure, and does not upload the first image again', async () => {
+    const t = await setup('![[a.png]] ![[b.png]]', two);
+    const { answer } = t.host;
+    t.host.answer = async content =>
+      content === 'B' ? { status: 200, text: '{"error":"Quota"}' } : answer(content);
+    await t.publish();
+    expect(t.posts).toEqual([]);
+    expect(t.frontMatter).toEqual({ permlink: 'p', tags: 'a' });
+    expect(notices()).toContain(
+      'The post was not published. "b.png" could not be uploaded. The image host refused it (Quota, HTTP status 200). These images are already public: "a.png".',
+    );
+
+    t.host.answer = answer;
+    await t.open();
+    expect(t.items()).toEqual(['a.png (uploaded before)', 'b.png']);
+    await t.press();
+    expect(t.contents()).toEqual(['A', 'B', 'B']);
+    expect(bodyOf(t.posts[0])).toBe('![](https://host/A) ![](https://host/B)');
+  });
+
+  it.each([
+    [
+      'is changed',
+      'b.png',
+      (t: Awaited<ReturnType<typeof setup>>) => {
+        t.vault.get('b.png')!.content = 'other';
+      },
+      'was changed',
+    ],
+    [
+      'is removed',
+      'b.png',
+      (t: Awaited<ReturnType<typeof setup>>) => {
+        t.vault.delete('b.png');
+      },
+      'was removed or moved',
+    ],
+  ])(
+    'uploads nothing when an image %s after it was listed',
+    async (_case, path, change, reason) => {
+      const t = await setup('![[a.png]] ![[b.png]]', two);
+      await t.open();
+      change(t);
+      await t.press();
+      expect(requestUrl).not.toHaveBeenCalled();
+      expect(t.posts).toEqual([]);
+      expect(notices()).toEqual([expect.stringContaining(`"${path}" ${reason}`)]);
+    },
+  );
+
+  it('stops when an image is changed during the upload of another one', async () => {
+    const t = await setup('![[a.png]] ![[b.png]]', two);
+    const { answer } = t.host;
+    t.host.answer = async content => {
+      t.vault.get('b.png')!.content = 'other';
+      return answer(content);
+    };
+    await t.publish();
+    expect(t.contents()).toEqual(['A']);
+    expect(t.posts).toEqual([]);
+    expect(notices().at(-1)).toContain('already public: "a.png"');
+  });
+
+  it('stops when the key is changed between two uploads', async () => {
+    const t = await setup('![[a.png]] ![[b.png]]', two);
+    const { answer } = t.host;
+    t.host.answer = async content => {
+      t.secrets.set('key-tester', randomWif());
+      return answer(content);
+    };
+    await t.publish();
+    expect(t.contents()).toEqual(['A']);
+    expect(t.posts).toEqual([]);
+    expect(notices().at(-1)).toContain('its key was changed');
+    expect(notices().at(-1)).toContain('already public: "a.png"');
+  });
+
+  it.each([
+    [
+      'the post appears on Steemit',
+      (t: Awaited<ReturnType<typeof setup>>) => {
+        const json_metadata = '{}';
+        t.node.post = {
+          author: 'tester',
+          permlink: 'p',
+          parent_author: '',
+          parent_permlink: 'a',
+          title: 'Other',
+          body: 'Other',
+          json_metadata,
+        };
+      },
+    ],
+    [
+      'the note is published elsewhere',
+      (t: Awaited<ReturnType<typeof setup>>) => {
+        t.frontMatter['steemit-record'] = 'tester/p#0123456789abcdef';
+      },
+    ],
+  ])('overwrites nothing when %s during the upload', async (_case, change) => {
+    const t = await setup('![[a.png]]', two);
+    const { answer } = t.host;
+    t.host.answer = async content => {
+      change(t);
+      return answer(content);
+    };
+    await t.publish();
+    expect(t.contents()).toEqual(['A']);
+    expect(t.posts).toEqual([]);
+    expect(notices().at(-1)).toContain('changed during the upload');
+  });
+
+  it.each([
+    [
+      'changed',
+      (t: Awaited<ReturnType<typeof setup>>) => void (t.vault.get('a.png')!.content = 'x'),
+    ],
+    ['removed', (t: Awaited<ReturnType<typeof setup>>) => void t.vault.delete('a.png')],
+  ])(
+    'publishes nothing when an uploaded image is %s before the last one is done',
+    async (_case, change) => {
+      const t = await setup('![[a.png]] ![[b.png]]', two);
+      const { answer } = t.host;
+      t.host.answer = async content => {
+        if (content === 'B') change(t);
+        return answer(content);
+      };
+      await t.publish();
+      expect(t.contents()).toEqual(['A', 'B']);
+      expect(t.posts).toEqual([]);
+      expect(notices().at(-1)).toContain('"a.png" was');
+      expect(notices().at(-1)).toContain('already public: "a.png", "b.png"');
+    },
+  );
+
+  describe('while the note is edited', () => {
+    async function publishWith(change: (t: Awaited<ReturnType<typeof setup>>) => void) {
+      const t = await setup('![[a.png]]', two);
+      const { answer } = t.host;
+      t.host.answer = async content => {
+        change(t);
+        return answer(content);
+      };
+      return t;
+    }
+
+    it.each(['![[a.png]] more', 'deleted'])('publishes nothing (%s)', async text => {
+      const t = await publishWith(t => t.setBody(text));
+      await t.publish();
+      expect(t.contents()).toEqual(['A']);
+      expect(t.posts).toEqual([]);
+      expect(t.frontMatter).toEqual({ permlink: 'p', tags: 'a' });
+      expect(notices().at(-1)).toContain('the note changed during the upload');
+    });
+
+    it('also sees a change that is not saved yet', async () => {
+      let text = 'text';
+      const t = await publishWith(() => (text = 'new text'));
+      t.edit(() => text);
+      await t.publish();
+      expect(t.posts).toEqual([]);
+    });
+
+    it('goes on when a text that was not saved is saved', async () => {
+      const t = await publishWith(t => t.setBody('new\r\ntext'));
+      t.edit(() => 'new\ntext');
+      await t.publish();
+      expect(t.posts).toHaveLength(1);
+    });
+
+    it('goes on as before when nothing is uploaded', async () => {
+      const t = await publishWith(() => undefined);
+      await t.open();
+      await t.turnOff();
+      t.setBody('other');
+      await t.press();
+      expect(t.posts).toHaveLength(1);
+    });
+  });
+
+  it('puts neither the key nor the signature in a notice or the console', async () => {
+    const t = await setup('![[a.png]]', two);
+    let signature = '';
+    t.host.answer = async () => {
+      const { url } = vi.mocked(requestUrl).mock.calls[0][0] as RequestUrlParam;
+      signature = url.split('/').pop() ?? '';
+      throw new Error(`failed: ${url}`);
+    };
+    await t.publish();
+    expect(signature).toHaveLength(130);
+    const logged = [...vi.mocked(console.warn).mock.calls, ...vi.mocked(console.error).mock.calls]
+      .flat()
+      .flatMap(error => [error, (error as Error).stack, (error as Error).cause]);
+    expect(logged.length).toBeGreaterThan(0);
+    const all = [...notices(), ...logged].map(String).join('\n');
+    expect(all).toContain('connection to the image host failed');
+    expect(all).not.toContain(signature);
+    expect(all).not.toContain(t.keys.tester);
+  });
+});
+
+describe('publishing again', () => {
+  it('uploads nothing twice and gives no false warning', async () => {
+    const t = await setup('![[a.png]] ![[copy.png]]', { 'a.png': 'A', 'copy.png': 'A' });
+    await t.publish();
+    expect(t.contents()).toEqual(['A']);
+    const record = t.frontMatter['steemit-record'];
+
+    await t.open();
+    expect(t.items()).toEqual(['a.png', 'copy.png']);
+    expect(t.text()).toContain('not uploaded again');
+    expect(t.button()).toBe('Update');
+    await t.press();
+    expect(t.contents()).toEqual(['A']);
+    expect(t.posts.map(bodyOf)).toEqual(Array(2).fill('![](https://host/A) ![](https://host/A)'));
+    expect(t.frontMatter['steemit-record']).toBe(record);
+  });
+
+  it('gives no warning when the post already has this text, although the record is old', async () => {
+    const t = await setup('![[a.png]]', { 'a.png': 'A' });
+    await t.publish();
+    t.frontMatter['steemit-record'] = 'tester/p#0123456789abcdef';
+    await t.open();
+    expect(t.button()).toBe('Update');
+    // Without the images the text would be another one.
+    await t.turnOff();
+    expect(t.button()).toBe('Update anyway');
+  });
+
+  it('goes on when the post turns out to have this text already', async () => {
+    const t = await setup('![[a.png]]', { 'a.png': 'A' });
+    await t.publish();
+    // As on another device, which has neither the address nor the new record.
+    t.frontMatter['steemit-record'] = 'tester/p#0123456789abcdef';
+    t.local.delete('steemit-image-urls');
+    Object.assign(t.plugin, { imageUrls: new ImageUrls({ load: () => null, save: () => {} }) });
+    await t.open();
+    expect(t.button()).toBe('Update anyway');
+    await t.press();
+    expect(t.contents()).toEqual(['A', 'A']);
+    expect(t.posts).toHaveLength(2);
+  });
+
+  it('uploads a changed image again', async () => {
+    const t = await setup('![[a.png]]', { 'a.png': 'A' });
+    await t.publish();
+    t.vault.get('a.png')!.content = 'A2';
+    await t.publish();
+    expect(t.contents()).toEqual(['A', 'A2']);
+    expect(bodyOf(t.posts[1])).toBe('![](https://host/A2)');
+  });
+});

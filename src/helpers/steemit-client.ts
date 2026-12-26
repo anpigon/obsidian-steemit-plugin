@@ -1,5 +1,5 @@
 import { sha256 } from '@noble/hashes/sha2.js';
-import { bytesToHex, hexToBytes, utf8ToBytes } from '@noble/hashes/utils.js';
+import { bytesToHex, concatBytes, hexToBytes, utf8ToBytes } from '@noble/hashes/utils.js';
 import { request } from 'obsidian';
 
 import {
@@ -18,6 +18,7 @@ import {
   CommentOptionsOperation,
   Operation,
   parsePrivateKey,
+  signDigest,
   SignedTransaction,
   signTransaction,
 } from './steem-crypto';
@@ -151,7 +152,7 @@ export class SteemitClient {
     readonly username: string = '',
     private readonly postingKey: string = '',
     private readonly appName: string = 'obsidian-steemit',
-    /** Called right before a post is signed and sent. It stops that by throwing an error. */
+    /** Called right before a post or an image is signed and sent. It stops that by throwing an error. */
     private readonly beforeSending: () => void = () => {},
   ) {}
 
@@ -225,6 +226,13 @@ export class SteemitClient {
     if (!body.includes(DEFAULT_FOOTER)) body += `\n\n${DEFAULT_FOOTER}`;
     // 백스페이스 문자(U+0008) 제거
     return body.split('\b').join('');
+  }
+
+  /** The signature that the image host asks for. It belongs to these bytes only. */
+  signImage(bytes: Uint8Array): string {
+    this.beforeSending();
+    const digest = sha256(concatBytes(utf8ToBytes('ImageSigningChallenge'), bytes));
+    return signDigest(digest, parsePrivateKey(this.postingKey));
   }
 
   /** Signs the post and sends it once. A failure is never retried. */

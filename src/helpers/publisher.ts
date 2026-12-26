@@ -4,6 +4,16 @@ import { accountOf } from './note-account';
 import { makeDefaultPermlink, stripFrontmatter, stripObsidianComments } from './utils';
 import { stripValueComments } from './dataview';
 import { type RenderedQuery, findCommentLeaks, readCommentData } from './comment-leaks';
+import { readImage } from './image-upload';
+import {
+  BodyPart,
+  extensionOf,
+  findEmbeds,
+  isImage,
+  ListedImage,
+  namesFile,
+  PostImages,
+} from './images';
 import { SteemitPost } from '../types';
 
 type DataviewResult =
@@ -44,6 +54,8 @@ async function queryMarkdown(dataview: DataviewApi, query: string, originFile: s
 export class Publisher {
   /** What the user should know before publishing. Kept apart from the post, which is sent to Steem. */
   warnings: string[] = [];
+  /** The images of the generated post, whose own text still has the embeds. */
+  images: PostImages = { parts: [], listed: [], skipped: [] };
 
   constructor(private readonly plugin: SteemitPlugin) {}
 
@@ -58,6 +70,7 @@ export class Publisher {
     }
     body = content;
     body = await this.renderDataViews(body, file);
+    this.images = await this.findImages(body, file);
     body = await this.renderLinksToFullPath(body, file);
 
     const text = (key: string) => {
@@ -111,6 +124,48 @@ export class Publisher {
       ];
     }
     return result;
+  }
+
+  /** Also finds the images that a Dataview query shows. Nothing is uploaded here. */
+  private async findImages(text: string, file: TFile): Promise<PostImages> {
+    const { vault, metadataCache } = this.plugin.app;
+    const parts: BodyPart[] = [];
+    const listed = new Map<string, ListedImage>();
+    const skipped = new Map<string, string>();
+    let position = 0;
+
+    for (const { start, end, path, alt } of findEmbeds(text)) {
+      const target = metadataCache.getFirstLinkpathDest(getLinkpath(path), file.path);
+      const extension = target ? target.extension.toLowerCase() : extensionOf(path);
+      if (!isImage(extension)) continue;
+      if (!target) {
+        skipped.set(path, 'not found');
+        continue;
+      }
+
+      let image = listed.get(target.path);
+      if (!image) {
+        try {
+          const { type, hash } = await readImage(vault, target);
+          image = { path: target.path, type, hash, url: this.plugin.imageUrls.get(hash) };
+        } catch (error) {
+          console.warn(error);
+          skipped.set(target.path, (error as Error).message);
+          continue;
+        }
+        listed.set(image.path, image);
+      }
+      parts.push(await this.renderLinksToFullPath(text.slice(position, start), file));
+      parts.push({ alt: namesFile(alt, target.path) ? '' : alt, image });
+      position = end;
+    }
+    parts.push(await this.renderLinksToFullPath(text.slice(position), file));
+
+    return {
+      parts,
+      listed: [...listed.values()],
+      skipped: Array.from(skipped, ([path, reason]) => ({ path, reason })),
+    };
   }
 
   async renderLinksToFullPath(text: string, file: TFile): Promise<string> {

@@ -24,6 +24,15 @@
   border-radius: var(--radius-m);
   user-select: text;
 }
+.steem-plugin__images {
+  margin-bottom: var(--size-4-4);
+  user-select: text;
+}
+.steem-plugin__images li {
+  overflow-wrap: anywhere;
+}
+.steem-plugin__images p,
+.steem-plugin__images ul,
 .steem-plugin__warning p,
 .steem-plugin__warning ul {
   margin: 0;

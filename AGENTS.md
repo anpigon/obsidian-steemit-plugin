@@ -5,6 +5,7 @@
 Publishing sends a signed post to the public Steem blockchain. It cannot be undone, and every version of a post stays in the chain's history.
 
 - Do not call the real `SteemitClient.send` (`src/helpers/steemit-client.ts`), the only place that sends to Steem. In tests, replace it or Obsidian's `request` with a stub and check the operation that would be sent.
+- Do not upload anything to the real image host (`https://steemitimages.com`), not even a test image: it is public and may not be removable. `sendImage` in `src/helpers/image-host.ts` is the only function that sends there. Replace it or Obsidian's `requestUrl` with a stub, or point it to a server on 127.0.0.1 inside the test instance only.
 - Do not use a real account or posting key. Never print, commit or screenshot a key.
 - Reading public posts, for example with **Import from URL**, is fine.
 

@@ -41,6 +41,24 @@ export function obsidianUi(notice: (message: string) => void) {
       return this;
     }
   }
+  class Toggle {
+    toggleEl = document.createElement('input');
+    constructor() {
+      this.toggleEl.type = 'checkbox';
+    }
+    setValue(value: boolean) {
+      this.toggleEl.checked = value;
+      return this;
+    }
+    setDisabled(disabled: boolean) {
+      this.toggleEl.disabled = disabled;
+      return this;
+    }
+    onChange(listener: (value: boolean) => void) {
+      this.toggleEl.addEventListener('change', () => listener(this.toggleEl.checked));
+      return this;
+    }
+  }
   class Button {
     buttonEl = document.createElement('button');
     setButtonText(text: string) {
@@ -97,6 +115,12 @@ export function obsidianUi(notice: (message: string) => void) {
       build(dropdown);
       return this;
     }
+    addToggle(build: (toggle: Toggle) => void) {
+      const toggle = new Toggle();
+      this.controlEl.append(toggle.toggleEl);
+      build(toggle);
+      return this;
+    }
     addButton(build: (button: Button) => void) {
       const button = new Button();
       this.controlEl.append(button.buttonEl);
@@ -120,9 +144,15 @@ export function obsidianUi(notice: (message: string) => void) {
     Setting,
     Notice: class {
       constructor(message: string | DocumentFragment) {
-        notice(typeof message === 'string' ? message : (message.textContent ?? ''));
+        const text = typeof message === 'string' ? message : (message.textContent ?? '');
+        if (text) notice(text);
       }
+      setMessage(message: string) {
+        notice(message);
+      }
+      hide() {}
     },
     request: vi.fn(),
+    requestUrl: vi.fn(),
   };
 }
