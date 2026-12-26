@@ -2,6 +2,28 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [0.6.0](https://github.com/anpigon/obsidian-steemit-plugin/compare/0.5.3...0.6.0) (2026-12-26)
+
+
+### Features
+
+* the publish window tells you whether you are about to create a new post or update one that you already have ([#40](https://github.com/anpigon/obsidian-steemit-plugin/pull/40)). It warns you when the post was changed on Steemit since you last published the note, and when it could not check. Earlier versions replaced an existing post with the same permlink without telling you.
+* the message after publishing links to the post, its address is saved in the note as `url`, and the new command **Open published post** opens it ([#40](https://github.com/anpigon/obsidian-steemit-plugin/pull/40)). If you publish the note again under a new permlink, a `url` that points to the previous post changes with it. Any other `url` is kept.
+* **Check key** in the settings tells you whether the stored key is a valid posting key of your account, and what is wrong if it is not ([#39](https://github.com/anpigon/obsidian-steemit-plugin/pull/39))
+
+### Changes
+
+* the key is checked before the publish window opens ([#39](https://github.com/anpigon/obsidian-steemit-plugin/pull/39)). The window does not open with an active or owner key, or with a key of another account. If Steem cannot be reached, you can still publish.
+* an update keeps the community or main tag and the rewards of the post, and metadata that other apps have set
+* a note cannot be published a second time while the first request is still running
+* publishing adds a `steemit-record` property to the note. It holds the address and a short fingerprint of the post, and is needed for the warning about changes on Steemit.
+
+### Known limits
+
+* the thumbnail of a post may stay the same after an update that changes the first picture
+* if Steem never answers a publish request, that note cannot be published again until you reload the plugin
+* a change made on Steemit in the moment between the last check and the update is not noticed
+
 ## [0.5.3](https://github.com/anpigon/obsidian-steemit-plugin/compare/0.5.2...0.5.3) (2026-12-25)
 
 
