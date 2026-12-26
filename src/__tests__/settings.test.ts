@@ -1,4 +1,5 @@
 import { type App, Setting } from 'obsidian';
+import { describeCheck, type EnterResult, type KeyCheck } from '../helpers/key-store';
 import SteemitPlugin from '../main';
 import { DEFAULT_SETTINGS, SteemitSettingTab } from '../settings';
 import { RewardType } from '../types';
@@ -122,10 +123,12 @@ function makeTab() {
     saveSettings: vi.fn().mockResolvedValue(undefined),
     keys: {
       inKeychain: () => inKeychain,
-      enterKey: vi.fn(async () => {
+      getKey: () => FAKE_KEY,
+      enterKey: vi.fn(async (): Promise<EnterResult> => {
         inKeychain = true;
         return 'saved';
       }),
+      checkKey: vi.fn(async (): Promise<KeyCheck> => 'posting'),
     },
   };
   const tab = new SteemitSettingTab({} as App, plugin as unknown as SteemitPlugin);
@@ -146,6 +149,14 @@ async function saveKey(tab: SteemitSettingTab) {
   input.value = FAKE_KEY;
   input.dispatchEvent(new Event('input'));
   tab.containerEl.querySelector('button')?.click();
+  await new Promise(resolve => setTimeout(resolve));
+}
+
+async function pressCheck(tab: SteemitSettingTab) {
+  const button = Array.from(tab.containerEl.querySelectorAll('button')).find(
+    ({ textContent }) => textContent === 'Check key',
+  );
+  button?.click();
   await new Promise(resolve => setTimeout(resolve));
 }
 
@@ -261,5 +272,74 @@ describe('Settings tab', () => {
     expect(tab.containerEl.textContent).toContain("Saved in Obsidian's Keychain.");
     expect(mockNotice).toHaveBeenCalledWith("Saved in Obsidian's Keychain.");
     expectKeyNotShown(tab);
+  });
+
+  it.each([
+    'posting',
+    'notPosting',
+    'noMatch',
+    'noAccount',
+    'noUsername',
+    'offline',
+    'noKey',
+  ] as const)('explains the result of Check key: %s', async result => {
+    const { tab, plugin } = makeTab();
+    plugin.keys.checkKey.mockResolvedValue(result);
+    tab.display();
+
+    await pressCheck(tab);
+
+    expect(plugin.keys.checkKey).toHaveBeenCalledWith('author', FAKE_KEY);
+    expect(mockNotice.mock.calls).toEqual([[describeCheck(result, 'author')]]);
+    expectKeyNotShown(tab);
+  });
+
+  it.each(['notPosting', 'noMatch', 'noAccount', 'noUsername', 'offline'] as const)(
+    'explains why a new key was not saved: %s',
+    async result => {
+      const { tab, plugin } = makeTab();
+      plugin.keys.enterKey.mockResolvedValue(result);
+      tab.display();
+
+      await saveKey(tab);
+
+      expect(mockNotice.mock.calls).toEqual([[`Not saved. ${describeCheck(result, 'author')}`]]);
+    },
+  );
+
+  it('asks to check the key after a change of username, without a lookup or a notice', async () => {
+    const { tab, plugin } = makeTab();
+    const hint = 'The username was changed';
+    tab.display();
+
+    for (const name of ['autho', 'auth', 'other']) {
+      await tab.setControlValue('username', name);
+      expect(tab.containerEl.textContent).toContain(hint);
+    }
+    expect(plugin.keys.checkKey).not.toHaveBeenCalled();
+    expect(mockNotice).not.toHaveBeenCalled();
+
+    plugin.keys.checkKey.mockResolvedValueOnce('noMatch');
+    await pressCheck(tab);
+    expect(tab.containerEl.textContent).toContain(hint);
+
+    await pressCheck(tab);
+    expect(plugin.keys.checkKey).toHaveBeenLastCalledWith('other', FAKE_KEY);
+    expect(tab.containerEl.textContent).not.toContain(hint);
+
+    await tab.setControlValue('username', 'author');
+    expect(tab.containerEl.textContent).toContain(hint);
+  });
+
+  it('does not ask for a check when the username is typed back or there is no key', async () => {
+    const { tab, plugin } = makeTab();
+    tab.display();
+    await tab.setControlValue('username', 'autho');
+    await tab.setControlValue('username', 'author');
+    expect(tab.containerEl.textContent).not.toContain('The username was changed');
+
+    plugin.settings.password = '';
+    await tab.setControlValue('username', 'other');
+    expect(tab.containerEl.textContent).not.toContain('The username was changed');
   });
 });

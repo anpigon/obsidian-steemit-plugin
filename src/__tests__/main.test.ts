@@ -1,11 +1,13 @@
 import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { hexToBytes } from '@noble/hashes/utils.js';
 import { MarkdownView, request, RequestUrlParam, TFile } from 'obsidian';
+import { Authorities, describeCheck, publicKeyOf } from '../helpers/key-store';
 import { Publisher } from '../helpers/publisher';
 import { parsePrivateKey, SignedTransaction, transactionDigest } from '../helpers/steem-crypto';
 import { SteemitClient } from '../helpers/steemit-client';
 import SteemitPlugin from '../main';
 import { RewardType } from '../types';
+import { SubmitConfirmModal } from '../ui/submit_confirm_modal';
 import { randomWif } from './helpers/wif';
 
 const mockNotice = vi.fn();
@@ -133,5 +135,112 @@ describe('Publishing', () => {
     });
     // The public key of the key in the Keychain.
     expect(recovered).toEqual(secp256k1.getPublicKey(parsePrivateKey(key)));
+  });
+});
+
+describe('Checking the key before the publish window opens', () => {
+  const accountOf = (wif: string, role: 'posting' | 'active' = 'posting'): Authorities => {
+    const none = { key_auths: [] };
+    const keys = { key_auths: [[publicKeyOf(wif) ?? '', 1]] as [string, number][] };
+    return { owner: none, active: none, posting: none, memo_key: '', [role]: keys };
+  };
+
+  function setup(username = 'tester') {
+    const state = { key: randomWif() as string | null };
+    const open = vi.fn();
+    Object.assign(SubmitConfirmModal.prototype, { open });
+    vi.spyOn(Publisher.prototype, 'generate').mockResolvedValue({
+      category: 'kr',
+      permlink: 'p',
+      title: 't',
+      body: 'b',
+      tags: '',
+    });
+    const lookup = vi.spyOn(SteemitClient.prototype, 'getAccount');
+    const plugin = new (SteemitPlugin as unknown as new () => SteemitPlugin)();
+    Object.assign(plugin, {
+      app: {
+        secretStorage: { getSecret: () => state.key, setSecret: vi.fn() },
+        loadLocalStorage: () => null,
+      },
+      settings: { username, password: '', secretName: 'steemit-posting-key' },
+    });
+    const publish = () => plugin.publishSteemit({} as TFile);
+    return { state, open, lookup, plugin, publish };
+  }
+
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    mockNotice.mockClear();
+  });
+  afterEach(() => {
+    Reflect.deleteProperty(SubmitConfirmModal.prototype, 'open');
+  });
+
+  it('opens the window for a valid key, and asks Steem once for repeated publishes', async () => {
+    const { state, open, lookup, publish } = setup(' tester ');
+    lookup.mockResolvedValue(accountOf(state.key ?? ''));
+    await publish();
+    await publish();
+    expect(open).toHaveBeenCalledTimes(2);
+    expect(lookup.mock.calls).toEqual([['tester']]);
+    expect(mockNotice).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['noMatch', () => accountOf(randomWif())],
+    ['notPosting', (key: string) => accountOf(key, 'active')],
+    ['noAccount', () => null],
+  ] as const)('explains and does not open the window: %s', async (result, answer) => {
+    const { state, open, lookup, publish } = setup();
+    lookup.mockResolvedValue(answer(state.key ?? ''));
+    await publish();
+    expect(open).not.toHaveBeenCalled();
+    expect(mockNotice.mock.calls).toEqual([[`Steemit: ${describeCheck(result, 'tester')}`]]);
+  });
+
+  it('does not ask Steem without a username or a key', async () => {
+    const nameless = setup('');
+    await nameless.publish();
+    const keyless = setup();
+    keyless.state.key = null;
+    await keyless.publish();
+    expect(keyless.lookup).not.toHaveBeenCalled();
+    expect(mockNotice.mock.calls).toEqual([
+      [`Steemit: ${describeCheck('noUsername', '')}`],
+      [`Steemit: ${describeCheck('noKey', 'tester')}`],
+    ]);
+  });
+
+  it('says that Steem could not be reached, and opens the window', async () => {
+    const { open, lookup, publish } = setup();
+    lookup.mockRejectedValue(new Error('net::ERR'));
+    await publish();
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(mockNotice.mock.calls).toEqual([
+      [`Steemit: ${describeCheck('offline', 'tester')} You can still publish.`],
+    ]);
+  });
+
+  it('checks again after the username or the key was changed', async () => {
+    const { state, open, lookup, plugin, publish } = setup();
+    lookup.mockResolvedValue(accountOf(state.key ?? ''));
+    await publish();
+    lookup.mockResolvedValue(accountOf(randomWif()));
+    Object.assign(plugin.settings ?? {}, { username: 'other' });
+    await publish();
+    Object.assign(plugin.settings ?? {}, { username: 'tester' });
+    state.key = randomWif();
+    await publish();
+    expect(lookup).toHaveBeenCalledTimes(3);
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens one window when the command is run again during the check', async () => {
+    const { state, open, lookup, publish } = setup();
+    lookup.mockResolvedValue(accountOf(state.key ?? ''));
+    await Promise.all([publish(), publish()]);
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(mockNotice).toHaveBeenCalledWith(expect.stringContaining('still checking your key'));
   });
 });

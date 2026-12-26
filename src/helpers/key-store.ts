@@ -30,7 +30,30 @@ export interface KeyStoreDeps {
   notify: (message: string) => void;
 }
 
-export type EnterResult = 'saved' | 'invalid' | 'unknown' | 'not-posting';
+type KeyRole = 'posting' | 'notPosting' | 'noMatch';
+type LookupResult = KeyRole | 'noAccount' | 'noUsername' | 'offline';
+export type KeyCheck = LookupResult | 'noKey';
+export type EnterResult = 'saved' | 'invalid' | Exclude<LookupResult, 'posting'>;
+
+export function describeCheck(result: KeyCheck, username: string): string {
+  const name = `"${username.trim()}"`;
+  switch (result) {
+    case 'posting':
+      return `The stored key is a valid posting key of ${name}.`;
+    case 'notPosting':
+      return `This is an active, owner or memo key of ${name}, not a posting key. An active or owner key can move your funds. Enter the posting key in the plugin settings.`;
+    case 'noMatch':
+      return `This key does not belong to ${name}. The username may be wrong, or the posting key was changed on Steemit.`;
+    case 'noAccount':
+      return `There is no Steem account named ${name}. Check the username in the plugin settings. It is lowercase and has no @.`;
+    case 'noUsername':
+      return 'Set your Steemit username in the plugin settings, so that the key can be checked.';
+    case 'offline':
+      return 'Could not reach Steem, so the key could not be checked. This does not mean that the key is wrong.';
+    case 'noKey':
+      return 'There is no posting key on this device. Enter it in the plugin settings.';
+  }
+}
 
 export const MESSAGES = {
   advice:
@@ -54,6 +77,10 @@ export const MESSAGES = {
 };
 
 const SECRET_NAME = 'steemit-posting-key';
+
+/** How long a publish relies on an earlier check of the same username and key. */
+const REUSE_MS = 10 * 60 * 1000;
+const TIMEOUT_MS = 10 * 1000;
 
 /** Kept in local storage, so it describes this device only. It never holds a key. */
 interface Marker {
@@ -86,7 +113,7 @@ export function decodeLegacy(value: string): string {
 }
 
 /** An owner or active key counts as such even when it can also post. */
-function keyRole(publicKey: string, account: Authorities): 'posting' | 'notPosting' | 'noMatch' {
+function keyRole(publicKey: string, account: Authorities): KeyRole {
   const has = ({ key_auths }: Authorities['posting']) => key_auths.some(([k]) => k === publicKey);
   if (has(account.owner) || has(account.active)) return 'notPosting';
   if (has(account.posting)) return 'posting';
@@ -95,6 +122,8 @@ function keyRole(publicKey: string, account: Authorities): 'posting' | 'notPosti
 
 export class KeyStore {
   private queue: Promise<unknown> = Promise.resolve();
+  /** The last username and key that were confirmed to belong together. */
+  private confirmed: { username: string; publicKey: string; at: number } | null = null;
 
   constructor(private readonly deps: KeyStoreDeps) {}
 
@@ -114,15 +143,30 @@ export class KeyStore {
     return this.ownSecret() !== null;
   }
 
+  /** Checks a key without changing anything. With `reuse`, a recent valid result is enough. */
+  async checkKey(username: string, key: string | null, reuse = false): Promise<KeyCheck> {
+    if (!username.trim()) return 'noUsername';
+    const publicKey = key ? publicKeyOf(key) : null;
+    if (!publicKey) return 'noKey';
+    if (reuse && this.isConfirmed(username.trim(), publicKey)) return 'posting';
+
+    let timer: number | undefined;
+    const timeout = new Promise<'offline'>(resolve => {
+      timer = window.setTimeout(() => resolve('offline'), TIMEOUT_MS);
+    });
+    const result = await Promise.race([this.check(username, publicKey), timeout]);
+    window.clearTimeout(timer);
+    return result;
+  }
+
   /** Stores a key that the user typed, only when it is confirmed to be a posting key. */
-  enterKey(value: string): Promise<EnterResult> {
+  enterKey(value: string, username = this.deps.settings().username): Promise<EnterResult> {
     return this.serialize(async () => {
       const key = value.trim();
       const publicKey = publicKeyOf(key);
       if (!publicKey) return 'invalid';
-      const role = await this.check(publicKey);
-      if (role === 'notPosting') return 'not-posting';
-      if (role !== 'posting') return 'unknown';
+      const role = await this.check(username, publicKey);
+      if (role !== 'posting') return role;
       await this.store(key, publicKey);
       return 'saved';
     });
@@ -195,20 +239,29 @@ export class KeyStore {
       return;
     }
 
-    const role = await this.check(legacyPublicKey);
+    const role = await this.check(deps.settings().username, legacyPublicKey);
     if (role === 'posting') await this.store(decoded, legacyPublicKey);
     else deps.notify(MESSAGES[role]);
   }
 
-  private async check(publicKey: string) {
-    const username = this.deps.settings().username.trim();
+  private async check(input: string, publicKey: string): Promise<LookupResult> {
+    const username = input.trim();
     if (!username) return 'noUsername';
     try {
       const account = await this.deps.lookupAccount(username);
-      return account ? keyRole(publicKey, account) : 'noAccount';
+      const result = account ? keyRole(publicKey, account) : 'noAccount';
+      this.confirmed = result === 'posting' ? { username, publicKey, at: Date.now() } : null;
+      return result;
     } catch {
       return 'offline';
     }
+  }
+
+  private isConfirmed(username: string, publicKey: string) {
+    const last = this.confirmed;
+    return (
+      last?.username === username && last.publicKey === publicKey && Date.now() - last.at < REUSE_MS
+    );
   }
 
   private async store(key: string, publicKey: string) {

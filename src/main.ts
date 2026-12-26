@@ -1,6 +1,6 @@
 import { FrontMatterCache, MarkdownView, Notice, Plugin, stringifyYaml, TFile } from 'obsidian';
 
-import { KeyStore } from './helpers/key-store';
+import { describeCheck, KeyStore } from './helpers/key-store';
 import { Publisher } from './helpers/publisher';
 import { SteemitClient } from './helpers/steemit-client';
 import { applyPostFrontMatter, parseSteemitUrl } from './helpers/utils';
@@ -11,6 +11,7 @@ export default class SteemitPlugin extends Plugin {
   settings?: SteemitPluginSettings;
   readonly appName = `${this.manifest.id}/${this.manifest.version}`;
   client?: SteemitClient;
+  private checkingKey = false;
 
   readonly keys = new KeyStore({
     settings: () => this.settings ?? DEFAULT_SETTINGS,
@@ -154,12 +155,31 @@ export default class SteemitPlugin extends Plugin {
     }
   }
 
+  /** The key to publish with, or null after telling the user why there is none. */
+  private async getCheckedKey(username: string) {
+    if (this.checkingKey) {
+      new Notice('Steemit: still checking your key. The publish window opens after that.');
+      return null;
+    }
+    this.checkingKey = true;
+    try {
+      const key = this.keys.getKey();
+      const result = await this.keys.checkKey(username, key, true);
+      if (result === 'posting') return key;
+      const offline = result === 'offline';
+      const message = describeCheck(result, username);
+      new Notice(`Steemit: ${message}${offline ? ' You can still publish.' : ''}`, 10000);
+      return offline ? key : null;
+    } finally {
+      this.checkingKey = false;
+    }
+  }
+
   async publishSteemit(file: TFile) {
     try {
-      const postingKey = this.keys.getKey();
-      if (!this.settings?.username || !postingKey) {
-        throw Error('Set your Steemit username and posting key in the plugin settings.');
-      }
+      const username = this.settings?.username.trim() ?? '';
+      const postingKey = await this.getCheckedKey(username);
+      if (!postingKey) return;
 
       const publisher = new Publisher(this);
       const post = await publisher.generate(file);
@@ -167,7 +187,7 @@ export default class SteemitPlugin extends Plugin {
         throw new Error('Content is empty.');
       }
 
-      this.client = new SteemitClient(this.settings.username, postingKey);
+      this.client = new SteemitClient(username, postingKey);
 
       new SubmitConfirmModal(
         this,
