@@ -62,9 +62,9 @@ The publish window looks up the permlink and tells you what will happen. The che
 
 The window looks for a post of the account that it shows.
 
-- **Publish**: you have no post with this permlink, so a new one is created.
+- **Publish**: you have no post with this permlink, so a new one is created. You can choose its community, also when the note or the settings already have a category.
 - **Update**: you already have a post with this permlink. The window links to it, and its title, text and tags are replaced. The community or main tag and the rewards of the post stay as they are, and so does metadata that other apps have set, such as the thumbnail.
-- **Publish anyway** or **Update anyway**: the window shows a warning. For example, the note was published from another account, the check failed, so it is not known whether the post exists, the post may include private text, or the post that was published from this note was not found. That post may have been removed, or published only moments ago, so publishing creates a new post or replaces it.
+- **Publish anyway** or **Update anyway**: the window shows a warning. For example, the note was published from another account, the check failed, so it is not known whether the post exists, the post may include private text, or the post that was published from this note was not found. That post may have been removed, or published only moments ago, so publishing creates a new post or replaces it. Because Steem does not let an update change the community, the window then keeps the `category` of the note, if it has one.
 
 After publishing, the plugin saves a short fingerprint of the post in the note's `steemit-record` property. If the post on Steemit was changed since then, for example on the website, the window warns you that those changes will be lost. Without the property there is no such warning. **Import from URL** renews it when you import a post of one of your accounts, and removes it when you import a post of someone else. If the properties cannot be saved after publishing, a notice names the account that published and links to the post. It stays until you click it, so that you can correct the note.
 

@@ -307,14 +307,13 @@ describe('new post or update', () => {
 
     it.each<[string, Answer, Partial<SteemitPost>, string[]]>([
       ['a new post', null, { category: '' }, []],
-      ['a new post with a fixed community', null, {}, ['Community']],
+      ['a new post with a category', null, {}, []],
       ['an update', onSteemit(), { category: '' }, ['Community', 'Rewards']],
       ['a failed check', new Error('offline'), { category: '' }, []],
     ])('are locked during the last check only: %s', async (_case, after, post, expected) => {
       const { answers, lookUp } = slow();
       const window = await open(lookUp, { post, names: ['tester', 'second'] });
-      const before = post.category === '' ? [] : ['Community'];
-      expect(locked(window)).toEqual(before);
+      expect(locked(window)).toEqual([]);
       // Not the state after the last check, so that nothing is sent.
       answers[0](onSteemit({ body: 'Before' }));
       await settle();
@@ -563,6 +562,124 @@ describe('the account', () => {
     button().click();
     await settle();
     expect(sent()).toMatchObject([['second', { category: 'hive-7' }, {}]]);
+  });
+
+  describe('the community', () => {
+    const recordOf = (account: string) => `${account}/p#0123456789abcdef`;
+    const offline = new Error('offline');
+
+    it.each([
+      ['the note', 'hive-7', undefined],
+      ['the settings', '', 'hive-7'],
+    ])('can be chosen for a new post with a category from %s', async (_case, own, category) => {
+      const { select, change, button, sent } = await open(null, {
+        post: { category: own },
+        category,
+      });
+      expect(select('Community').value).toBe('hive-7');
+      expect(select('Community').disabled).toBe(false);
+      change('Community', 'hive-1', 'change');
+      button().click();
+      await settle();
+      expect(sent()).toMatchObject([['tester', { category: 'hive-1' }, {}]]);
+    });
+
+    it.each<[string, Answer, string, string, string | undefined, boolean]>([
+      ['a missing post', null, recordOf('tester'), 'hive-7', undefined, true],
+      ['a failed lookup', offline, recordOf('tester'), 'hive-7', undefined, true],
+      ['a missing post, category of the settings', null, recordOf('tester'), '', 'hive-7', false],
+      [
+        'a failed lookup, category of the settings',
+        offline,
+        recordOf('tester'),
+        '',
+        'hive-7',
+        false,
+      ],
+      ['a failed lookup without a record', offline, '', 'hive-7', undefined, false],
+      ['a record of another account', null, recordOf('second'), 'hive-7', undefined, false],
+      [
+        'a record of another permlink',
+        offline,
+        'tester/q#0123456789abcdef',
+        'hive-7',
+        undefined,
+        false,
+      ],
+    ])(
+      'is locked only if the post may exist: %s',
+      async (_case, answer, record, own, category, locked) => {
+        const { select, button, sent } = await open(answer, {
+          names,
+          post: { category: own },
+          category,
+          options: { record },
+        });
+        expect(select('Community').disabled).toBe(locked);
+        expect(select('Community').value).toBe('hive-7');
+        button().click();
+        await settle();
+        expect(sent()).toMatchObject([['tester', { category: 'hive-7' }, {}]]);
+      },
+    );
+
+    it('is decided again for another permlink or account, and keeps the choice', async () => {
+      const { select, change, choose, type, button, sent } = await open(null, {
+        names,
+        post: { category: 'hive-7' },
+        options: { record: recordOf('tester') },
+      });
+      const state = () => [select('Community').value, select('Community').disabled];
+      expect(state()).toEqual(['hive-7', true]);
+
+      type('q');
+      await vi.advanceTimersByTimeAsync(400);
+      expect(state()).toEqual(['hive-7', false]);
+      change('Community', 'hive-1', 'change');
+
+      // The post that may exist has the category of the note, not the later choice.
+      type('p');
+      await vi.advanceTimersByTimeAsync(400);
+      expect(state()).toEqual(['hive-7', true]);
+      choose('second');
+      await settle();
+      expect(state()).toEqual(['hive-1', false]);
+      button().click();
+      await settle();
+      expect(sent()).toMatchObject([['second', { category: 'hive-1' }, {}]]);
+    });
+
+    it('sends the category that is shown for a post that may exist', async () => {
+      const { change, type, button, sent } = await open(null, {
+        post: { category: 'hive-7' },
+        options: { record: recordOf('tester') },
+      });
+      type('q');
+      await vi.advanceTimersByTimeAsync(400);
+      change('Community', 'hive-1', 'change');
+      type('p');
+      await vi.advanceTimersByTimeAsync(400);
+      button().click();
+      await settle();
+      expect(sent()).toMatchObject([['tester', { category: 'hive-7' }, {}]]);
+    });
+
+    it('keeps the choice when an update was shown in between', async () => {
+      const { select, change, choose, button, sent } = await open(
+        byAccount({ second: postOf('second') }),
+        { names, post: { category: 'hive-7' } },
+      );
+      change('Community', 'hive-1', 'change');
+      choose('second');
+      await settle();
+      expect([select('Community').value, select('Community').disabled]).toEqual(['hive-9', true]);
+      choose('tester');
+      await settle();
+      expect([select('Community').value, select('Community').disabled]).toEqual(['hive-1', false]);
+      button().click();
+      await settle();
+      expect(sent()).toMatchObject([['tester', { category: 'hive-1' }, {}]]);
+    });
   });
 
   it('shows the community of the user again after an update of another account', async () => {
