@@ -18,6 +18,7 @@ export default class SteemitPlugin extends Plugin {
   readonly appName = `${this.manifest.id}/${this.manifest.version}`;
   client?: SteemitClient;
   private checkingKey = false;
+  private readonly publishing = new Set<TFile>();
 
   readonly keys = new KeyStore({
     settings: () => this.settings ?? DEFAULT_SETTINGS,
@@ -208,7 +209,14 @@ export default class SteemitPlugin extends Plugin {
     }
   }
 
+  private isPublishing(file: TFile) {
+    if (!this.publishing.has(file)) return false;
+    new Notice('This note is still being published. Try again when that is done.');
+    return true;
+  }
+
   async publishSteemit(file: TFile) {
+    if (this.isPublishing(file)) return;
     try {
       const username = this.settings?.username.trim() ?? '';
       const postingKey = await this.getCheckedKey(username);
@@ -243,6 +251,23 @@ export default class SteemitPlugin extends Plugin {
   }
 
   async publishAndUpdate(
+    client: SteemitClient,
+    post: SteemitPost,
+    postOptions: SteemitPostOptions,
+    file: TFile,
+    existing?: SteemitContent,
+  ) {
+    // Checked again, because a window that was opened earlier can still be submitted.
+    if (this.isPublishing(file)) return;
+    this.publishing.add(file);
+    try {
+      await this.sendAndSave(client, post, postOptions, file, existing);
+    } finally {
+      this.publishing.delete(file);
+    }
+  }
+
+  private async sendAndSave(
     client: SteemitClient,
     post: SteemitPost,
     postOptions: SteemitPostOptions,

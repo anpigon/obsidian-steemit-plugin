@@ -256,6 +256,90 @@ describe('Publishing', () => {
       expect.stringContaining('properties could not be updated'),
     ]);
   });
+
+  describe('one at a time per note', () => {
+    const busy = 'This note is still being published. Try again when that is done.';
+    const options = { rewardType: RewardType.DEFAULT };
+    const sent = { id: 'stub', block_num: 1, trx_num: 1, expired: false };
+
+    function setup() {
+      const plugin = new (SteemitPlugin as unknown as new () => SteemitPlugin)();
+      const saved = new Map<TFile, Record<string, unknown>>();
+      const processFrontMatter = vi.fn(async (file: TFile, change: (value: object) => void) => {
+        const frontMatter = saved.get(file) ?? {};
+        change(frontMatter);
+        saved.set(file, frontMatter);
+      });
+      Object.assign(plugin, { app: { fileManager: { processFrontMatter } } });
+      const client = new SteemitClient('tester');
+      const publishPost = vi.spyOn(client, 'publishPost').mockResolvedValue(sent);
+      const publish = (file: TFile, permlink: string) =>
+        plugin.publishAndUpdate(client, { ...note, permlink }, options, file);
+      mockNotice.mockClear();
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      return { plugin, saved, processFrontMatter, publishPost, publish };
+    }
+
+    it('refuses the same note while the request is pending, but not another one', async () => {
+      const { plugin, saved, publishPost, publish } = setup();
+      const [file, other] = [{} as TFile, {} as TFile];
+      let answer = (_value: typeof sent) => {};
+      publishPost.mockReturnValueOnce(new Promise(resolve => (answer = resolve)));
+      const getKey = vi.spyOn(plugin.keys, 'getKey');
+
+      const first = publish(file, 'first');
+      await publish(file, 'second');
+      await plugin.publishSteemit(file);
+      expect(notices()).toEqual([busy, busy]);
+      expect(getKey).not.toHaveBeenCalled();
+
+      await publish(other, 'other');
+      expect(saved.get(other)?.permlink).toBe('other');
+
+      answer(sent);
+      await first;
+      expect(publishPost.mock.calls.map(([{ permlink }]) => permlink)).toEqual(['first', 'other']);
+      expect(saved.get(file)).toMatchObject({
+        permlink: 'first',
+        url: 'https://steemit.com/@tester/first',
+        'steemit-record': expect.stringMatching(/^tester\/first#/) as string,
+      });
+    });
+
+    it('refuses the same note until its properties are saved', async () => {
+      const { processFrontMatter, publishPost, publish } = setup();
+      const file = {} as TFile;
+      let finishSaving = () => {};
+      processFrontMatter.mockReturnValueOnce(new Promise(resolve => (finishSaving = resolve)));
+      const first = publish(file, 'first');
+      await vi.waitFor(() => expect(processFrontMatter).toHaveBeenCalled());
+      await publish(file, 'second');
+      expect(notices()).toContain(busy);
+      expect(publishPost).toHaveBeenCalledTimes(1);
+      finishSaving();
+      await first;
+    });
+
+    it.each(['success', 'a failed request', 'a failed save'])(
+      'can publish the note again after %s',
+      async outcome => {
+        const { saved, processFrontMatter, publishPost, publish } = setup();
+        const file = {} as TFile;
+        if (outcome === 'a failed request') publishPost.mockRejectedValueOnce(new Error('offline'));
+        if (outcome === 'a failed save')
+          processFrontMatter.mockRejectedValueOnce(new Error('locked'));
+        const first = publish(file, 'first');
+        await publish(file, 'refused');
+        await first;
+        await publish(file, 'second');
+        expect(publishPost.mock.calls.map(([{ permlink }]) => permlink)).toEqual([
+          'first',
+          'second',
+        ]);
+        expect(saved.get(file)?.permlink).toBe('second');
+      },
+    );
+  });
 });
 
 describe('Open published post', () => {
