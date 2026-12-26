@@ -104,7 +104,7 @@ const wellFormedComment = (comment: CommentOperation): CommentOperation => ({
   json_metadata: wellFormed(comment.json_metadata),
 });
 
-function parseMetadata(json: string): Record<string, unknown> {
+export function parseMetadata(json: string): Record<string, unknown> {
   try {
     const metadata = JSON.parse(json) as unknown;
     if (metadata && typeof metadata === 'object' && !Array.isArray(metadata)) {
