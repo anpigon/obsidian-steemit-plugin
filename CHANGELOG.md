@@ -12,8 +12,8 @@ All notable changes to this project will be documented in this file. See [standa
 
 ### Changes
 
-* links to other notes, **Open published post** and **Import from URL** use the account of the note instead of always the default account ([#43](https://github.com/anpigon/obsidian-steemit-plugin/pull/43))
-* importing a post of someone else removes the `steemit-record` property from the note, because it no longer describes the note
+* links to other notes and **Open published post** use the account of the note instead of always the default account ([#43](https://github.com/anpigon/obsidian-steemit-plugin/pull/43))
+* **Import from URL** treats a post of any account in your settings as your own. Importing a post of someone else removes the `steemit-record` property from the note, because it no longer describes the note.
 * nothing is sent if the account, its key or the published state of the note changes while the publish window is open
 * the publish window opens without waiting for your communities, and adds them when they arrive
 
@@ -24,7 +24,7 @@ All notable changes to this project will be documented in this file. See [standa
 ### Known limits
 
 * category, tags and rewards in the settings are the same for all accounts
-* keys are not synced, so enter the key of each account on each device you publish from
+* keys in the Keychain are not synced, so enter the key of each account on each device you publish from. A key that a version before 0.5.0 stored in `data.json` stays there, and is synced with that file, until it has been moved to the Keychain.
 * removing an account does not delete its key. The plugin shows the name of the secret, so that you can remove it under Keychain in Obsidian's settings.
 * a device with version 0.6.0 or earlier knows only the default account
 
