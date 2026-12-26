@@ -4,7 +4,7 @@ import { MarkdownView, request, RequestUrlParam, TFile } from 'obsidian';
 import { Authorities, describeCheck, publicKeyOf } from '../helpers/key-store';
 import { Publisher } from '../helpers/publisher';
 import { parsePrivateKey, SignedTransaction, transactionDigest } from '../helpers/steem-crypto';
-import { SteemitClient } from '../helpers/steemit-client';
+import { postRecord, SteemitClient, SteemitContent } from '../helpers/steemit-client';
 import SteemitPlugin from '../main';
 import { RewardType } from '../types';
 import { SubmitConfirmModal } from '../ui/submit_confirm_modal';
@@ -48,7 +48,7 @@ const missingPost = {
   json_metadata: '',
 };
 
-async function importFrom(url: string, response: typeof post) {
+async function importFrom(url: string, response: typeof post, username = 'tester') {
   const getPost = vi.spyOn(SteemitClient.prototype, 'getPost').mockResolvedValue(response);
   const original = `---\nurl: ${url}\n---\nMy note`;
   const setValue = vi.fn();
@@ -60,6 +60,7 @@ async function importFrom(url: string, response: typeof post) {
   const plugin = new (SteemitPlugin as unknown as new () => SteemitPlugin)();
   Object.assign(plugin, {
     app: { metadataCache: { getFileCache: () => ({ frontmatter: { url } }) } },
+    settings: { username },
   });
   await plugin.scrapSteemit(view as unknown as MarkdownView, view.file);
   return { getPost, setValue };
@@ -80,6 +81,16 @@ describe('Import from URL', () => {
       expect(setValue).toHaveBeenCalledWith(expect.stringContaining('Imported body'));
     },
   );
+
+  it.each([
+    ['renews the record for a post of the user', 'author', true],
+    ['ignores spaces around the username', ' author ', true],
+    ['writes no record for a post of someone else', 'tester', false],
+  ])('%s', async (_case, username, expected) => {
+    const { setValue } = await importFrom('https://steemit.com/@author/my-post', post, username);
+    const content = setValue.mock.calls[0][0] as string;
+    expect(content.includes(postRecord(post))).toBe(expected);
+  });
 
   it('leaves the note unchanged when the post does not exist', async () => {
     const { setValue } = await importFrom('https://steemit.com/@author/nothing', missingPost);
@@ -105,6 +116,7 @@ describe('Publishing', () => {
       app: {
         secretStorage: { getSecret: () => key, setSecret: vi.fn() },
         loadLocalStorage: () => null,
+        metadataCache: { getFileCache: () => null },
       },
       settings: { username: 'tester', password: '', secretName: 'steemit-posting-key' },
     });
@@ -136,6 +148,46 @@ describe('Publishing', () => {
     // The public key of the key in the Keychain.
     expect(recovered).toEqual(secp256k1.getPublicKey(parsePrivateKey(key)));
   });
+
+  const note = { category: 'kr', permlink: 'p', title: 't', body: 'b', tags: 'a' };
+
+  async function finish(frontMatter: Record<string, unknown> | Error, existing?: SteemitContent) {
+    const plugin = new (SteemitPlugin as unknown as new () => SteemitPlugin)();
+    const processFrontMatter = async (_file: TFile, change: (value: object) => void) => {
+      if (frontMatter instanceof Error) throw frontMatter;
+      change(frontMatter);
+    };
+    Object.assign(plugin, { app: { fileManager: { processFrontMatter } } });
+    const client = new SteemitClient('tester');
+    const publishPost = vi
+      .spyOn(client, 'publishPost')
+      .mockResolvedValue({ id: 'stub', block_num: 1, trx_num: 1, expired: false });
+    const options = { rewardType: RewardType.DEFAULT };
+    mockNotice.mockClear();
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await plugin.publishAndUpdate(client, note, options, {} as TFile, existing);
+    expect(publishPost.mock.calls).toEqual([[note, options, existing]]);
+    return client;
+  }
+
+  it('records in the note what was published', async () => {
+    const frontMatter: Record<string, unknown> = {};
+    const client = await finish(frontMatter);
+    expect(frontMatter['steemit-record']).toBe(postRecord(client.createCommentOperation(note)));
+    expect(mockNotice).toHaveBeenCalledWith(expect.stringContaining('published successfully'));
+  });
+
+  it('says that an existing post was updated', async () => {
+    await finish({}, { ...post, author: 'tester', permlink: 'p' });
+    expect(mockNotice).toHaveBeenCalledWith(expect.stringContaining('updated successfully'));
+  });
+
+  it('tells apart a post that was published from a note that was not updated', async () => {
+    await finish(new Error('locked'));
+    expect(mockNotice).toHaveBeenLastCalledWith(
+      expect.stringContaining('properties could not be updated'),
+    );
+  });
 });
 
 describe('Checking the key before the publish window opens', () => {
@@ -162,6 +214,7 @@ describe('Checking the key before the publish window opens', () => {
       app: {
         secretStorage: { getSecret: () => state.key, setSecret: vi.fn() },
         loadLocalStorage: () => null,
+        metadataCache: { getFileCache: () => null },
       },
       settings: { username, password: '', secretName: 'steemit-posting-key' },
     });
@@ -183,6 +236,7 @@ describe('Checking the key before the publish window opens', () => {
     await publish();
     await publish();
     expect(open).toHaveBeenCalledTimes(2);
+    expect((open.mock.contexts[0] as SubmitConfirmModal).client.username).toBe('tester');
     expect(lookup.mock.calls).toEqual([['tester']]);
     expect(mockNotice).not.toHaveBeenCalled();
   });

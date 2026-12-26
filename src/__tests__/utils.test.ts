@@ -1,6 +1,7 @@
 import {
   applyPostFrontMatter,
   parseSteemitUrl,
+  postUrl,
   removeObsidianComments,
   stripFrontmatter,
 } from '../helpers/utils';
@@ -138,5 +139,26 @@ describe('parseSteemitUrl', () => {
     'https://steemit.com/@author/my-post/extra',
   ])('rejects %j', url => {
     expect(parseSteemitUrl(url)).toBeNull();
+  });
+});
+
+describe('postUrl', () => {
+  it('returns the address of a post', () => {
+    expect(postUrl('some.author-1', 'my-post-1')).toBe(
+      'https://steemit.com/@some.author-1/my-post-1',
+    );
+  });
+
+  it.each([
+    ['', 'p'],
+    ['author', ''],
+    ['author', '..'],
+    ['author', 'a/b'],
+    ['author', 'a?b'],
+    ['Author', 'p'],
+    ['author/x', 'p'],
+    ['author', 'a b'],
+  ])('refuses %j and %j', (author, permlink) => {
+    expect(postUrl(author, permlink)).toBeNull();
   });
 });

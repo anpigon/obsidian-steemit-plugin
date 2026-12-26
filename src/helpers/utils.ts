@@ -40,6 +40,12 @@ export function parseSteemitUrl(url: string) {
   return { author: segments[at].slice(1), permlink: segments[at + 1] };
 }
 
+/** Address of a post, or null when the names are not ones the chain accepts. */
+export function postUrl(author: string, permlink: string) {
+  if (!/^[a-z][a-z0-9.-]+$/.test(author) || !/^[a-z0-9-]+$/.test(permlink)) return null;
+  return `https://steemit.com/@${author}/${permlink}`;
+}
+
 export function applyPostFrontMatter(
   frontMatter: Record<string, unknown>,
   post: Pick<SteemitPost, 'category' | 'title' | 'permlink' | 'tags'>,

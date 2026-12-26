@@ -11,7 +11,7 @@ Post directly to your Steemit from Obsidian.
 
 ## Account and network use
 
-Publishing requires a Steemit account and its private posting key. Importing a post from a URL does not. The plugin connects to https://api.steemit.com (the Steemit API) to load the user's community list when the publish dialog opens, to publish the post (signed locally with the posting key, the key itself is not sent), to fetch a post when importing from a URL, and to read your account's public keys so that your posting key can be checked (only the username is sent). That check runs when you enter a key, when you select **Check key**, before the publish window opens, and when a key stored by an older version is moved. No telemetry is collected. A footer linking to the plugin is appended to published posts.
+Publishing requires a Steemit account and its private posting key. Importing a post from a URL does not. The plugin connects to https://api.steemit.com (the Steemit API) to load the user's community list when the publish dialog opens, to look up whether you already have a post with the permlink in that dialog (only the username and the permlink are sent), to publish the post (signed locally with the posting key, the key itself is not sent), to fetch a post when importing from a URL, and to read your account's public keys so that your posting key can be checked (only the username is sent). That check runs when you enter a key, when you select **Check key**, before the publish window opens, and when a key stored by an older version is moved. No telemetry is collected. A footer linking to the plugin is appended to published posts.
 
 ## Where your posting key is kept
 
@@ -31,6 +31,16 @@ The key is also checked before the publish window opens. The window does not ope
 ### Keys from older versions
 
 If you used an older version, the key in `data.json` is checked and copied to the Keychain, and removed from `data.json` after Obsidian has been restarted and still returns it. Copies of the old `data.json` may remain in backups, sync history or git. If your vault was ever in a public repository or shared with someone, change your posting key. If you go back to an older version after the old value was removed, you have to enter the key again.
+
+## Updating a post
+
+The publish window looks up the permlink and tells you what will happen. The check runs again when you press the button, and nothing is sent if its result has changed.
+
+- **Publish**: you have no post with this permlink, so a new one is created.
+- **Update**: you already have a post with this permlink. The window links to it, and its title, text and tags are replaced. The community or main tag and the rewards of the post stay as they are, and so does metadata that other apps have set, such as the thumbnail.
+- **Publish anyway** or **Update anyway**: the window shows a warning. For example, the check failed, so it is not known whether the post exists, the post may include private text, or the post that was published from this note was not found. That post may have been removed, or published only moments ago, so publishing creates a new post or replaces it.
+
+After publishing, the plugin saves a short fingerprint of the post in the note's `steemit-record` property. If the post on Steemit was changed since then, for example on the website, the window warns you that those changes will be lost. Without the property there is no such warning. **Import from URL** renews it when you import your own post.
 
 ## Plugin Options
 

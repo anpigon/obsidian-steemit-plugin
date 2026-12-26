@@ -2,7 +2,7 @@ import { FrontMatterCache, MarkdownView, Notice, Plugin, stringifyYaml, TFile } 
 
 import { describeCheck, KeyStore } from './helpers/key-store';
 import { Publisher } from './helpers/publisher';
-import { SteemitClient } from './helpers/steemit-client';
+import { postRecord, SteemitClient, SteemitContent } from './helpers/steemit-client';
 import { applyPostFrontMatter, parseSteemitUrl } from './helpers/utils';
 import { DEFAULT_SETTINGS, SteemitSettingTab } from './settings';
 import { SteemitPluginSettings, SteemitPost, SteemitPostOptions } from './types';
@@ -137,6 +137,8 @@ export default class SteemitPlugin extends Plugin {
         title: res.title,
         permlink: res.permlink,
         tags: metadata.tags,
+        // The note now has the text on Steemit, so an older record would give a false warning.
+        ...(res.author === this.settings?.username.trim() && { 'steemit-record': postRecord(res) }),
       });
       const content = `---\n${newFrontmatter}---\n${res.body}`;
 
@@ -191,44 +193,53 @@ export default class SteemitPlugin extends Plugin {
         throw new Error('The account settings changed. Run the command again.');
       }
 
-      this.client = new SteemitClient(username, postingKey);
+      const client = new SteemitClient(username, postingKey);
+      this.client = client;
 
       new SubmitConfirmModal(
         this,
+        client,
         post,
-        (post, postOptions) => {
-          void this.publishAndUpdate(post, postOptions, file);
+        (post, postOptions, existing) => {
+          void this.publishAndUpdate(client, post, postOptions, file, existing);
         },
         publisher.warnings,
+        publisher.getFrontMatter(file)?.['steemit-record'] as unknown,
       ).open();
     } catch (e) {
       new Notice(String(e));
     }
   }
 
-  async publishAndUpdate(post: SteemitPost, postOptions: SteemitPostOptions, file: TFile) {
-    if (this.client) {
-      try {
-        const response = await this.client.publishPost(post, postOptions);
-        new Notice(`Post published successfully! ${response.id}`);
-      } catch (err) {
-        console.warn(err);
-        new Notice(String(err));
-        return;
-      }
+  async publishAndUpdate(
+    client: SteemitClient,
+    post: SteemitPost,
+    postOptions: SteemitPostOptions,
+    file: TFile,
+    existing?: SteemitContent,
+  ) {
+    try {
+      const response = await client.publishPost(post, postOptions, existing);
+      new Notice(`Post ${existing ? 'updated' : 'published'} successfully! ${response.id}`);
+    } catch (err) {
+      console.warn(err);
+      new Notice(String(err));
+      return;
+    }
 
-      try {
-        await this.updateFileContent(post, file);
-      } catch (err) {
-        console.warn(err);
-        new Notice("The post was published, but the note's properties could not be updated.");
-      }
+    try {
+      const record = postRecord(client.createCommentOperation(post, existing));
+      await this.updateFileContent(post, file, record);
+    } catch (err) {
+      console.warn(err);
+      new Notice("The post was published, but the note's properties could not be updated.");
     }
   }
 
-  async updateFileContent(post: SteemitPost, file: TFile) {
+  async updateFileContent(post: SteemitPost, file: TFile, record: string) {
     await this.app.fileManager.processFrontMatter(file, (frontMatter: FrontMatterCache) => {
       applyPostFrontMatter(frontMatter, post);
+      frontMatter['steemit-record'] = record;
     });
   }
 }
