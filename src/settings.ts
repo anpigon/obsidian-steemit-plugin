@@ -53,6 +53,9 @@ export class SteemitSettingTab extends PluginSettingTab {
   /** What is in the username box, until it is saved. */
   private typedUsername?: string;
   private savingUsername: Promise<unknown> = Promise.resolve();
+  /** The username in the box is valid, but data.json could not be written. */
+  private usernameSaveFailed = false;
+  private removeModal?: RemoveAccountModal;
   /** The username was changed here, and an old key in data.json was not checked since then. */
   private uncheckedUsername = false;
 
@@ -210,6 +213,8 @@ export class SteemitSettingTab extends PluginSettingTab {
   private usernameDescription() {
     if (this.typedUsername === undefined) return 'Enter your Steemit username';
     const name = normalizeName(this.typedUsername);
+    if (this.usernameSaveFailed) return `Saving "${name}" failed. Try again.`;
+    if (isValidName(name)) return 'Enter your Steemit username';
     if (name) return notAUsername(name);
     return `The box is empty, so "${this.username}" is still used. Select Remove to remove it.`;
   }
@@ -239,11 +244,13 @@ export class SteemitSettingTab extends PluginSettingTab {
     setting.setDesc(
       setting === this.keySetting ? this.keyDescription() : this.accountDescription(name),
     );
+    this.removeModal?.showText();
   }
 
   private renderUsername(setting: Setting) {
     this.usernameSetting = setting;
     this.typedUsername = undefined;
+    this.usernameSaveFailed = false;
     setting
       .setDesc(this.usernameDescription())
       .addText(text => {
@@ -252,6 +259,7 @@ export class SteemitSettingTab extends PluginSettingTab {
           .setValue(this.username)
           .onChange(value => {
             this.typedUsername = value;
+            this.usernameSaveFailed = false;
           });
         // Saved when the box is left, so that half a name never becomes an account.
         text.inputEl.addEventListener('change', () => void this.saveUsername());
@@ -260,13 +268,15 @@ export class SteemitSettingTab extends PluginSettingTab {
         button
           .setIcon('trash-2')
           .setTooltip('Remove')
-          .onClick(() => {
+          .onClick(async () => {
+            // Leaving the box to select this button may have started to save another name.
+            await this.savingUsername;
             if (this.username) this.askToRemove(this.username);
           }),
       );
   }
 
-  /** The username after saving what was typed, or null when that is not a username. */
+  /** The username after saving what was typed, or null when usernameDescription() says why not. */
   private saveUsername(): Promise<string | null> {
     const result = this.savingUsername.then(() => this.saveTypedUsername());
     this.savingUsername = result;
@@ -284,17 +294,20 @@ export class SteemitSettingTab extends PluginSettingTab {
         return null;
       }
       const { keys } = this.plugin;
-      const secret = from ? keys.secretOf(from) : null;
+      this.usernameSaveFailed = false;
       try {
         const secretName = keys.secretOf(name)?.name;
         await this.plugin.changeAccounts(settings =>
-          replaceAccount(settings, from, { name, secretName }, secret !== null),
+          replaceAccount(settings, from, { name, secretName }, keys.inKeychain(from)),
         );
       } catch (error) {
         this.reportSaveError(error);
+        this.usernameSaveFailed = this.typedUsername === typed;
+        this.usernameSetting?.setDesc(this.usernameDescription());
         return null;
       }
       this.uncheckedUsername = true;
+      const secret = from ? keys.secretOf(from) : null;
       if (secret) {
         new Notice(
           `The key of "${from}" stays in Obsidian's Keychain as "${secret.name}". Enter "${from}" again to use it.`,
@@ -439,7 +452,7 @@ export class SteemitSettingTab extends PluginSettingTab {
     }
   }
 
-  private askToRemove(name: string) {
+  private removalText(name: string) {
     const { keys, settings } = this.plugin;
     const secret = keys.secretOf(name);
     const next = settings?.accounts?.find(account => account.name !== name)?.name;
@@ -463,21 +476,33 @@ export class SteemitSettingTab extends PluginSettingTab {
           : 'There is no default account after this, so you cannot publish until you add one.',
       );
     }
-    new RemoveAccountModal(this.app, name, lines, () => {
-      void this.changeAccounts(current => removeAccount(current, name, secret !== null)).then(
+    return lines;
+  }
+
+  private askToRemove(name: string) {
+    const { keys } = this.plugin;
+    const lines = () => this.removalText(name);
+    this.removeModal = new RemoveAccountModal(this.app, name, lines, () => {
+      // Read when it happens: a key may be saved or found after the dialog was opened.
+      void this.changeAccounts(current => removeAccount(current, name, keys.inKeychain(name))).then(
         removed => {
-          if (!removed || !secret || secret.usedBy.length) return;
+          const secret = removed ? keys.secretOf(name) : null;
+          if (!secret) return;
+          const stays = `Removed "${name}". Its key is still in Obsidian's Keychain as "${secret.name}".`;
+          const users = secret.usedBy.join('", "');
           new Notice(
-            `Removed "${name}". Its key is still in Obsidian's Keychain as "${secret.name}".`,
+            users ? `${stays} Keep it there, because "${users}" uses it too.` : stays,
             10000,
           );
         },
       );
-    }).open();
+    });
+    this.removeModal.open();
   }
 
   /** Shows the new key status. */
   private refresh() {
+    this.removeModal?.showText();
     if (requireApiVersion('1.13.0')) this.update();
     else this.drawRows();
   }

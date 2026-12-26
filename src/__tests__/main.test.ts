@@ -1,7 +1,7 @@
 import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { hexToBytes } from '@noble/hashes/utils.js';
 import { MarkdownView, request, RequestUrlParam, TFile } from 'obsidian';
-import { addAccount } from '../helpers/accounts';
+import { addAccount, removeAccount } from '../helpers/accounts';
 import { Authorities, describeCheck, publicKeyOf } from '../helpers/key-store';
 import { Publisher } from '../helpers/publisher';
 import { parsePrivateKey, SignedTransaction, transactionDigest } from '../helpers/steem-crypto';
@@ -612,6 +612,84 @@ describe('Accounts in data.json', () => {
     ]);
     expect(file.data).toMatchObject({ category: 'new', tags: 'x' });
     expect(listed(file)).toEqual(['tester', 'second', 'third']);
+  });
+
+  const two = { accounts: [{ name: 'tester' }, { name: 'second' }] };
+
+  it('uses the default account of the file after a change, also when it was not loaded', async () => {
+    const { file, plugin } = await start({ username: 'tester', ...two });
+    file.data = { ...file.data, username: 'second' };
+    await plugin.changeAccounts(current => removeAccount(current, 'tester'));
+    expect(file.data).toMatchObject({ username: 'second' });
+    expect(plugin.settings?.username).toBe('second');
+    expect(plugin.settings?.accounts).toMatchObject([{ name: 'second' }]);
+  });
+
+  it('forgets in memory what another device removed from the file', async () => {
+    const { file, plugin } = await start({ username: 'tester', password: 'x', ...two });
+    if (plugin.settings) plugin.settings.passwordAccount = 'second';
+    await plugin.saveSettings({ tags: 'a' });
+    expect(file.data).not.toHaveProperty('passwordAccount');
+    expect(plugin.settings).not.toHaveProperty('passwordAccount');
+  });
+
+  it('keeps a setting that is changed while another one is being saved', async () => {
+    const { file, plugin, saveData } = await start({ username: 'tester' });
+    const write = saveData.getMockImplementation();
+    const type = (tags: string) => {
+      if (plugin.settings) plugin.settings.tags = tags;
+      return plugin.saveSettings({ tags });
+    };
+    let second: Promise<void> | undefined;
+    const seen: unknown[] = [];
+    saveData.mockImplementationOnce(async value => {
+      second = type('ab');
+      void Promise.resolve().then(() => seen.push(plugin.settings?.tags));
+      await write?.(value);
+    });
+    await type('a');
+    seen.push(plugin.settings?.tags);
+    await second;
+    expect(seen).toEqual(['ab', 'ab']);
+    expect(file.data).toMatchObject({ tags: 'ab' });
+  });
+
+  describe('the marker for older versions', () => {
+    const [a, b] = [randomWif(), randomWif()];
+    const markers = {
+      tester: { name: 'secret-a', publicKey: publicKeyOf(a), origin: 1 },
+      second: { name: 'secret-b', publicKey: publicKeyOf(b), origin: 1 },
+    };
+    const oldMarker = 'steemit-key-marker';
+
+    async function withKeys() {
+      const local = new Map<string, unknown>();
+      const device = await start({ username: 'tester', ...two }, local);
+      const secrets: Record<string, string> = { 'secret-a': a, 'secret-b': b, 'secret-c': a };
+      const getSecret = (id: string) => secrets[id] ?? null;
+      Object.assign(device.plugin.app, { secretStorage: { getSecret, setSecret: vi.fn() } });
+      vi.spyOn(SteemitClient.prototype, 'getAccount').mockRejectedValue(new Error('net::ERR'));
+      local.set('steemit-key-markers', markers);
+      await device.plugin.onExternalSettingsChange();
+      return device;
+    }
+
+    it('follows a default account that comes from another device', async () => {
+      const { file, plugin, local } = await withKeys();
+      expect(local.get(oldMarker)).toMatchObject({ name: 'secret-a' });
+      file.data = { ...file.data, username: 'second' };
+      await plugin.onExternalSettingsChange();
+      expect(local.get(oldMarker)).toMatchObject({ name: 'secret-b' });
+    });
+
+    it('is kept when an older version wrote it for another key', async () => {
+      const { file, plugin, local } = await withKeys();
+      const real = { name: 'secret-c', publicKey: publicKeyOf(a), origin: 1 };
+      local.set(oldMarker, real);
+      file.data = { ...file.data, username: 'second' };
+      await plugin.onExternalSettingsChange();
+      expect(local.get(oldMarker)).toEqual(real);
+    });
   });
 
   describe('when the file is missing for a moment', () => {

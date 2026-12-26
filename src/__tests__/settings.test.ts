@@ -147,6 +147,8 @@ interface Definition {
 
 function makeTab(data: Partial<SteemitPluginSettings> = {}) {
   const inKeychain = new Set<string>();
+  /** Accounts that use the same secret as every other one. */
+  const sharing: string[] = [];
   const plugin = {
     settings: withAccounts<SteemitPluginSettings>({
       ...DEFAULT_SETTINGS,
@@ -165,7 +167,7 @@ function makeTab(data: Partial<SteemitPluginSettings> = {}) {
         !!plugin.settings.password &&
         name === (plugin.settings.passwordAccount ?? plugin.settings.username),
       secretOf: (name: string) =>
-        inKeychain.has(name) ? { name: `secret-${name}`, usedBy: [] as string[] } : null,
+        inKeychain.has(name) ? { name: `secret-${name}`, usedBy: sharing } : null,
       getKey: vi.fn((_name: string) => FAKE_KEY),
       findKey: vi.fn(async (name: string) => plugin.keys.getKey(name)),
       enterKey: vi.fn(async (_key: string, name: string): Promise<EnterResult> => {
@@ -176,7 +178,7 @@ function makeTab(data: Partial<SteemitPluginSettings> = {}) {
     },
   };
   const tab = new SteemitSettingTab({} as App, plugin as unknown as SteemitPlugin);
-  return { tab, plugin, inKeychain };
+  return { tab, plugin, inKeychain, sharing };
 }
 
 const settle = () => new Promise(resolve => setTimeout(resolve));
@@ -464,6 +466,58 @@ describe('Settings tab', () => {
       expect(mockNotice.mock.calls).toEqual([[expect.stringContaining('Not saved. ')]]);
     });
 
+    it.each(['a b', ''])('can be removed when "%s" was refused', async name => {
+      const { tab, plugin } = makeTab();
+      tab.display();
+      await typeUsername(tab, name);
+      await press(tab.containerEl, 'Remove');
+      await press(openModals.at(-1), 'Remove');
+      expect(plugin.settings).toMatchObject({ username: '', removedAccounts: ['author'] });
+    });
+
+    it('is removed under the name that was being saved', async () => {
+      const { tab, plugin } = makeTab();
+      tab.display();
+      const change = plugin.changeAccounts.getMockImplementation();
+      let write = () => {};
+      plugin.changeAccounts.mockImplementationOnce(async patch => {
+        await new Promise<void>(resolve => (write = resolve));
+        await change?.(patch);
+      });
+      const before = openModals.length;
+      await typeUsername(tab, 'other');
+      await press(tab.containerEl, 'Remove');
+      expect(openModals).toHaveLength(before);
+      write();
+      await settle();
+      await press(openModals.at(-1), 'Remove');
+      expect(plugin.settings).toMatchObject({
+        username: '',
+        removedAccounts: ['author', 'other'],
+      });
+    });
+
+    it.each(['Save', 'Check key', 'Add', 'close'])(
+      'tells a failed save from a wrong name: %s',
+      async action => {
+        const { tab, plugin } = makeTab();
+        const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        tab.display();
+        plugin.changeAccounts.mockRejectedValue(new Error('disk'));
+        await typeUsername(tab, 'other');
+        expect(row(tab, 'Username')?.textContent).toContain('Saving "other" failed. Try again.');
+        mockNotice.mockClear();
+        if (action === 'close') tab.hide();
+        else await press(tab.containerEl, action);
+        await settle();
+        const last = mockNotice.mock.calls.at(-1)?.[0] as string;
+        expect(last).toMatch(/^(Username not|Not) (saved|checked|added)\. Saving "other" failed/);
+        expect(plugin.keys.enterKey).not.toHaveBeenCalled();
+        expect(plugin.settings.username).toBe('author');
+        error.mockRestore();
+      },
+    );
+
     it('says where the key of the former username is', async () => {
       const { tab, inKeychain } = makeTab();
       inKeychain.add('author');
@@ -586,6 +640,40 @@ describe('Settings tab', () => {
       expect(mockNotice).toHaveBeenCalledWith(expect.stringContaining('"secret-author"'));
       // One account is left, so the page is the simple one again.
       expect(rows(tab)[0].name).toBe('Username');
+    });
+
+    it('describes the key as it is, also when it changes while the dialog is open', async () => {
+      const { tab, plugin, inKeychain, sharing } = makeTab({ ...two, password: 'old' });
+      tab.display();
+      let finish: (result: EnterResult) => void = () => undefined;
+      plugin.keys.enterKey.mockReturnValueOnce(new Promise(resolve => (finish = resolve)));
+      await press(row(tab, 'author'), 'Save');
+      await press(row(tab, 'author'), 'Remove author');
+      const modal = openModals.at(-1);
+      expect(modal?.textContent).not.toContain('secret-author');
+
+      inKeychain.add('author');
+      finish('saved');
+      await settle();
+      expect(modal?.textContent).toContain('remove "secret-author"');
+
+      // Found for another account as well, without a sign of it in the dialog.
+      sharing.push('second');
+      mockNotice.mockClear();
+      await press(modal, 'Remove');
+      expect(mockNotice.mock.calls).toEqual([
+        [expect.stringMatching(/"secret-author"\. Keep it there, because "second" uses it too/)],
+      ]);
+    });
+
+    it('knows at the time of the removal that the key is in the Keychain', async () => {
+      const { tab, plugin, inKeychain } = makeTab();
+      tab.display();
+      await press(tab.containerEl, 'Remove');
+      inKeychain.add('author');
+      await press(openModals.at(-1), 'Remove');
+      expect(plugin.settings).toMatchObject({ username: '', passwordAccount: 'author' });
+      expect(mockNotice).toHaveBeenCalledWith(expect.stringContaining('"secret-author"'));
     });
 
     it('can remove the only account', async () => {

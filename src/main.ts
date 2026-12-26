@@ -26,7 +26,9 @@ export default class SteemitPlugin extends Plugin {
   client?: SteemitClient;
   private checkingKey = false;
   private readonly publishing = new Set<TFile>();
-  private saving: Promise<unknown> = Promise.resolve();
+  private queue: Promise<unknown> = Promise.resolve();
+  /** Changes that are already in memory but not yet in data.json. */
+  private readonly unsaved = new Set<Partial<SteemitPluginSettings>>();
 
   readonly keys = new KeyStore({
     settings: () => this.settings ?? DEFAULT_SETTINGS,
@@ -135,28 +137,45 @@ export default class SteemitPlugin extends Plugin {
     return Array.isArray(known) ? known : [];
   }
 
-  async loadSettings() {
+  /** One at a time, so that no read or write of data.json can undo another. */
+  private enqueue<T>(task: () => Promise<T>): Promise<T> {
+    const result = this.queue.then(task);
+    this.queue = result.catch(() => undefined);
+    return result;
+  }
+
+  /** Puts what data.json holds in memory, but keeps what the user has changed since then. */
+  private useSettings(settings: Settings) {
+    this.settings = Object.assign({ ...settings }, ...this.unsaved) as Settings;
+  }
+
+  loadSettings() {
+    return this.enqueue(() => this.readSettings());
+  }
+
+  private async readSettings() {
     const file = await this.loadStored();
     // The file can be missing for a moment, for example while a sync tool replaces it.
     if (!file && this.settings) return;
     const stored = file ?? DEFAULT_SETTINGS;
     const known = this.knownAccounts();
-    this.settings = withAccounts(stored, known);
+    this.useSettings(withAccounts(stored, known));
     // Without a username that only an older version has written: it saves every letter typed.
     this.app.saveLocalStorage(KNOWN_ACCOUNTS, listedAccounts(stored, known));
     this.keys.carryOver();
+    this.keys.updateOldMarker();
   }
 
   /**
    * Changes only what `change` returns for the data.json of this moment, because another device may
-   * have written it. One at a time, so that two changes cannot undo each other. Without a file it
-   * starts from the settings in memory, or does nothing when `needsFile` is set.
+   * have written it. Without a file it starts from the settings in memory, or does nothing when
+   * `needsFile` is set.
    */
   updateSettings(
     change: (current: Settings) => Partial<SteemitPluginSettings> | null,
     needsFile = false,
   ) {
-    const result = this.saving.then(async () => {
+    return this.enqueue(async () => {
       const stored = await this.loadStored();
       if (!stored && needsFile) return false;
       const current = withAccounts(
@@ -168,20 +187,24 @@ export default class SteemitPlugin extends Plugin {
       const next = { ...current, ...patch };
       await this.saveData(next);
       this.app.saveLocalStorage(KNOWN_ACCOUNTS, next.accounts);
-      Object.assign(this.settings ?? {}, patch);
+      this.unsaved.delete(patch);
+      this.useSettings(next);
+      this.keys.updateOldMarker();
       return true;
     });
-    this.saving = result.catch(() => undefined);
-    return result;
   }
 
   async saveSettings(patch: Partial<SteemitPluginSettings>) {
-    await this.updateSettings(() => patch);
+    this.unsaved.add(patch);
+    try {
+      await this.updateSettings(() => patch);
+    } finally {
+      this.unsaved.delete(patch);
+    }
   }
 
   async changeAccounts(change: (current: Settings) => Partial<SteemitPluginSettings>) {
     await this.updateSettings(change);
-    this.keys.updateOldMarker();
   }
 
   private getPublishedUrl(file: TFile) {

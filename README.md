@@ -32,7 +32,7 @@ The key is also checked before the publish window opens. The window does not ope
 
 ### Keys from older versions
 
-If you used an older version, the key in `data.json` is checked and copied to the Keychain, and removed from `data.json` after Obsidian has been restarted and still returns it. Copies of the old `data.json` may remain in backups, sync history or git. If your vault was ever in a public repository or shared with someone, change your posting key. If you go back to an older version after the old value was removed, you have to enter the key again.
+If you used an older version, the key in `data.json` is checked and copied to the Keychain, and removed from `data.json` after Obsidian has been restarted and still returns it. Copies of the old `data.json` may remain in backups, sync history or git. If your vault was ever in a public repository or shared with someone, change your posting key. If you go back to version 0.4 or earlier after the old value was removed, you have to enter the key again.
 
 ## Several accounts
 
@@ -42,7 +42,9 @@ The list of accounts is in `data.json`, so it can be synced, but the keys are no
 
 Removing an account does not delete its key, because the plugin cannot delete a secret. The plugin shows the name of the secret, so that you can remove it under Keychain in Obsidian's settings. If you leave it there and add the account again on the same device, the key is used again. The same applies when you change the username of your only account.
 
-A device with an older version of the plugin (0.6.0 or earlier) knows only the default account. If you change the username there, that username becomes the default account on your other devices too. The other accounts and all keys are kept. If you go back to one of these versions yourself, it uses the default account and its key.
+A device with an older version of the plugin (0.6.0 or earlier) knows only the default account. If you change the username there, that username becomes the default account on your other devices too. The other accounts and all keys are kept. If such a device saves its settings before it has received a removal, the removed account can come back in the list. Remove it again; that is enough.
+
+You can go back to one of these versions yourself. It uses the default account and its key once the old value has left `data.json` (see [Keys from older versions](#keys-from-older-versions)). Before that, it may ask you for the key again.
 
 ## Updating a post
 
