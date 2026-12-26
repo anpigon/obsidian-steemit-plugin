@@ -108,7 +108,8 @@ export class SubmitConfirmModal extends Modal {
   private categoryDropdown?: DropdownComponent;
   /** The category that the window started with. It stays offered after another one is chosen. */
   private readonly firstCategory: string;
-  private readonly categoryLocked: boolean;
+  /** The category in the note itself, not the default one of the settings. */
+  private readonly noteCategory: string;
   private rewardSetting?: Setting;
   private rewardDropdown?: DropdownComponent;
   private submitButton?: ButtonComponent;
@@ -126,10 +127,9 @@ export class SubmitConfirmModal extends Modal {
     this.account = options.account;
     this.reader = new SteemitClient(this.account);
     this.target = { account: this.account, kind: 'checking' };
+    this.noteCategory = postData.category;
     this.initializePostOptions();
     this.firstCategory = this.postData.category;
-    // 카테고리가 있으면 disabled
-    this.categoryLocked = !!(this.postData.category && this.postData.permlink);
   }
 
   // postOptions 초기화
@@ -283,9 +283,8 @@ export class SubmitConfirmModal extends Modal {
         }),
       ]);
 
-      const { record: property } = this.options;
-      const record = typeof property === 'string' ? property : undefined;
-      const recorded = isRecordOf(record, account, post.permlink);
+      const { record } = this.options;
+      const recorded = this.isRecorded(account, post.permlink);
       if (!existing) return { account, kind: recorded ? 'missing' : 'new' };
       if (existing.parent_author) return { account, kind: 'comment' };
 
@@ -300,6 +299,27 @@ export class SubmitConfirmModal extends Modal {
     } finally {
       window.clearTimeout(timer);
     }
+  }
+
+  /** Whether this note was last published at this address. */
+  private isRecorded(account: string, permlink: string) {
+    const { record } = this.options;
+    return isRecordOf(typeof record === 'string' ? record : undefined, account, permlink);
+  }
+
+  /**
+   * The category that the user cannot change, because the chain does not let an edit change it.
+   * Undefined for a new post.
+   */
+  private fixedCategory(target: Target) {
+    if (target.kind === 'update') {
+      return target.existing.parent_permlink || target.existing.category;
+    }
+    // The post may still exist.
+    const mayExist = target.kind === 'missing' || target.kind === 'unknown';
+    return mayExist && this.isRecorded(target.account, this.postData.permlink)
+      ? this.noteCategory || undefined
+      : undefined;
   }
 
   /** Whether the account in the window cannot publish. */
@@ -365,8 +385,8 @@ export class SubmitConfirmModal extends Modal {
     }
 
     try {
+      post.category = this.fixedCategory(target) ?? post.category;
       if (target.kind === 'update') {
-        post.category = target.existing.parent_permlink || target.existing.category;
         this.options.onSubmit(connection.client, post, postOptions, target.existing);
       } else {
         // The rewards are sent even if the post may exist. A new post would be paid out against the
@@ -422,12 +442,9 @@ export class SubmitConfirmModal extends Modal {
     // Left blank for an update: the user's own choice would look like that of the post.
     this.rewardDropdown?.setValue(updating ? '' : this.postOptions.rewardType);
 
-    this.showCommunities(
-      updating
-        ? target.existing.parent_permlink || target.existing.category
-        : this.postData.category,
-    );
-    this.categoryDropdown?.setDisabled(updating || this.categoryLocked);
+    const fixed = this.fixedCategory(target);
+    this.showCommunities(fixed ?? this.postData.category);
+    this.categoryDropdown?.setDisabled(fixed !== undefined);
   }
 
   private showStatus(target: Target) {
@@ -507,7 +524,6 @@ export class SubmitConfirmModal extends Modal {
       .addDropdown(cb => {
         this.categoryDropdown = cb;
         cb.onChange(value => (this.postData.category = value));
-        cb.setDisabled(this.categoryLocked);
       });
 
     new Setting(contentEl)
