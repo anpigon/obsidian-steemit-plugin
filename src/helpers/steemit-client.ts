@@ -60,7 +60,8 @@ type RPCResponse<T> = SteemitRPCError | { result: T };
 const STEEM_RPC_SERVER_LIST = ['https://api.steemit.com'];
 const EXPIRE_TIME = 60 * 1000;
 
-const formatValue = (value: unknown) => (typeof value === 'string' ? value : JSON.stringify(value));
+const formatValue = (value: unknown) =>
+  typeof value === 'string' ? value : JSON.stringify(value);
 
 /** The message of a failed chain assertion: its format string, filled in from its data. */
 function stackMessage(data: unknown): string | undefined {

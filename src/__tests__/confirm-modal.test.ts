@@ -33,13 +33,21 @@ interface Setup {
   names?: string[];
   options?: Partial<PublishOptions>;
   post?: Partial<SteemitPost>;
+  /** The default category in the settings. */
+  category?: string;
   communities?: (account: string) => Promise<MyCommunity[]>;
 }
 
 /** Opens a window for "tester". Lookups are answered by `answer`, and nothing reaches Steem. */
 async function open(
   answer: Answer | ((permlink: string, account: string) => Promise<Answer>),
-  { names = ['tester'], options = {}, post = {}, communities = async () => subscribed }: Setup = {},
+  {
+    names = ['tester'],
+    options = {},
+    post = {},
+    category,
+    communities = async () => subscribed,
+  }: Setup = {},
 ) {
   let current = answer;
   vi.spyOn(SteemitClient.prototype, 'getMyCommunities').mockImplementation(function (
@@ -57,6 +65,7 @@ async function open(
     username: names[0],
     accounts: names.map(name => ({ name })),
     rewardType: RewardType.SP,
+    category,
   };
   const connect = vi.fn(async (account: string) => connected(account));
   const onSubmit = vi.fn<PublishOptions['onSubmit']>();
@@ -521,6 +530,32 @@ describe('the account', () => {
         { rewardType: RewardType.DP },
       ],
     ]);
+  });
+
+  it.each([
+    ['of the note', { category: 'hive-7', permlink: '' }, undefined],
+    ['of the settings', { category: '', permlink: '' }, 'hive-7'],
+  ])('keeps offering the first category %s after another choice', async (_case, post, category) => {
+    const { change, type, choose, options, select, button, sent } = await open(null, {
+      names,
+      post,
+      category,
+    });
+    const offered = { '': 'My blog', 'hive-7': 'hive-7', 'hive-1': 'Subscribed' };
+    expect(select('Community').value).toBe('hive-7');
+    change('Community', '', 'change');
+    type('q');
+    await vi.advanceTimersByTimeAsync(400);
+    expect(options('Community')).toEqual(offered);
+    choose('second');
+    await settle();
+    expect(options('Community')).toEqual(offered);
+    expect(select('Community').value).toBe('');
+
+    change('Community', 'hive-7', 'change');
+    button().click();
+    await settle();
+    expect(sent()).toMatchObject([['second', { category: 'hive-7' }, {}]]);
   });
 
   it('shows the community of the user again after an update of another account', async () => {

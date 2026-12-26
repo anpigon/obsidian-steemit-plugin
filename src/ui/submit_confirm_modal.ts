@@ -104,6 +104,8 @@ export class SubmitConfirmModal extends Modal {
   private statusEl?: HTMLElement;
   private textInputs: TextComponent[] = [];
   private categoryDropdown?: DropdownComponent;
+  /** The category that the window started with. It stays offered after another one is chosen. */
+  private readonly firstCategory: string;
   private readonly categoryLocked: boolean;
   private rewardSetting?: Setting;
   private rewardDropdown?: DropdownComponent;
@@ -123,6 +125,7 @@ export class SubmitConfirmModal extends Modal {
     this.reader = new SteemitClient(this.account);
     this.target = { account: this.account, kind: 'checking' };
     this.initializePostOptions();
+    this.firstCategory = this.postData.category;
     // 카테고리가 있으면 disabled
     this.categoryLocked = !!(this.postData.category && this.postData.permlink);
   }
@@ -201,7 +204,9 @@ export class SubmitConfirmModal extends Modal {
     const offered = Array.from(options, option => `${option.value} ${option.text}`);
     const label = (name: string) =>
       name ? (this.communityTitles.get(name) ?? categoryLabel(name)) : 'My blog';
-    const values = [...new Set(['', this.postData.category, selected, ...joined])];
+    const values = [
+      ...new Set(['', this.firstCategory, this.postData.category, selected, ...joined]),
+    ];
     if (offered.join('\n') !== values.map(value => `${value} ${label(value)}`).join('\n')) {
       dropdown.selectEl.empty();
       for (const value of values) dropdown.addOption(value, label(value));
