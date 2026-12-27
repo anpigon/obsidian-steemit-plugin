@@ -67,8 +67,8 @@ describe('Publisher.generate with Dataview and links', () => {
 
   const query = '```dataview\nLIST\n```';
 
-  function generateLinked(note: string, linkedFrontMatter?: object | null) {
-    const linked = linkedFrontMatter === null ? null : { extension: 'md' };
+  function generateLinked(note: string, linkedFrontMatter?: object | null, extension = 'md') {
+    const linked = linkedFrontMatter === null ? null : { extension };
     const plugin = {
       app: {
         vault: { read: async () => note, getMarkdownFiles: () => [] },
@@ -82,6 +82,37 @@ describe('Publisher.generate with Dataview and links', () => {
     };
     return new Publisher(plugin as unknown as SteemitPlugin).generate({ basename: 'n' } as TFile);
   }
+
+  it.each([
+    ['an unknown note', null, 'a|b', '`a|b`'],
+    ['a note without permlink', {}, 'a|b', '`a|b`'],
+    ['a published note', { permlink: 'p' }, '[a|b](/@tester/p)', '[`a|b`](/@tester/p)'],
+    ['a note with a url', { permlink: 'p', url: '/u' }, '[a|b](/u)', '[`a|b`](/u)'],
+    ['a note with a title', { permlink: 'p', title: 'T' }, '[T](/@tester/p)', '[T](/@tester/p)'],
+    [
+      'a note with a url and a title',
+      { permlink: 'p', url: '/u', title: 'T' },
+      '[T](/u)',
+      '[T](/u)',
+    ],
+  ])('keeps a pipe in the display text of a link to %s', async (_case, frontmatter, ...shown) => {
+    const result = await generateLinked('[[Note|a|b]]\n[[Note|`a|b`]]', frontmatter);
+    expect(result.body).toBe(shown.join('\n'));
+  });
+
+  it('leaves a link to a file that is not a note as it is', async () => {
+    const result = await generateLinked('[[file.pdf|a|b]]', {}, 'pdf');
+    expect(result.body).toBe('[[file.pdf|a|b]]');
+  });
+
+  it.each([
+    ['an empty display text', '[[Note|]]', 'Note'],
+    ['a link in a table', '| [[Note\\|label]] |', '| label |'],
+    ['an escaped pipe in a table', '| [[Note\\|a\\|b]] |', '| a\\|b |'],
+  ])('reads %s', async (_case, note, expected) => {
+    const result = await generateLinked(note, null);
+    expect(result.body).toBe(expected);
+  });
 
   it('inserts a query result as it is', async () => {
     dataview(price);
