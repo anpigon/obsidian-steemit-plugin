@@ -61,6 +61,17 @@ describe('noteName', () => {
     expect(bytes(name)).toBeLessThanOrEqual(200);
   });
 
+  it.each([
+    ['a dot', `CON.${'a'.repeat(196)}`, `CON_.${'a'.repeat(195)}`],
+    ['an emoji at the end', `nul.${'a'.repeat(192)}🎉`, `nul_.${'a'.repeat(192)}`],
+    ['a dot at the end', `aux.${'a'.repeat(194)}.bc`, `aux_.${'a'.repeat(194)}`],
+    ['a character that does not fit', `CON x${'\u0301'.repeat(100)}`, 'CON_'],
+  ])('keeps a reserved name with %s within the limit', (_case, title, expected) => {
+    const name = noteName(title, 'link');
+    expect(name).toBe(expected);
+    expect(bytes(name)).toBeLessThanOrEqual(200);
+  });
+
   it('leaves no dot or space at the end of a cut name', () => {
     expect(noteName(`${'a'.repeat(198)}. b`, 'link')).toBe('a'.repeat(198));
   });
