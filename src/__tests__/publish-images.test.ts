@@ -831,6 +831,23 @@ describe('the preview', () => {
     expect(t.posts[1].body).toBe(source);
   });
 
+  // An image between the two ends of code must not make the code look like text.
+  it.each([
+    ['a code block', '```\n[[n]]\n```\n![[a.png]]\n```\n[[n]]\n```'],
+    ['code that goes on after an image in a list', '- `[[n]]` ![[a.png]] `[[n]]`\n\n      [[n]]'],
+    ['a line that an image starts', '![[a.png]]    [[m]] `[[n]]`'],
+  ])('leaves the brackets in %s next to an image, as the post does', async (_case, text) => {
+    const t = await setup(`[[n]]\n\n${text}\n\n[[n]]`, { 'a.png': 'A' });
+    await t.open();
+    const { source } = await t.preview();
+    await t.press();
+    const expected = `n\n\n${text.replace('[[m]]', 'm')}\n\nn`;
+    expect(source.split('\n\n<center>')[0]).toBe(
+      expected.replace('![[a.png]]', '![](⟨address of a.png⟩)'),
+    );
+    expect(bodyOf(t.posts[0])).toBe(expected.replace('![[a.png]]', '![](https://host/A)'));
+  });
+
   it('is what is sent when nothing is uploaded', async () => {
     const t = await setup(body, files);
     await t.open();
