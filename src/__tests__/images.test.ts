@@ -174,3 +174,50 @@ describe('code next to quotes', () => {
     expect(isCode(text)).toEqual([false]);
   });
 });
+
+// Each expectation is what Obsidian shows.
+describe('code in a quote after a quoted list has ended', () => {
+  const endings = [
+    ['a heading', '# title'],
+    ['a rule', '---'],
+    ['a rule of stars', '***'],
+    ['a spaced rule', '- - -'],
+    ['a fence', '```\nx\n```'],
+    ['a list item', '- b'],
+    ['a numbered list', '1. b'],
+    ['a number after a rule', '---\n10. b'],
+    ['an HTML comment', '<!-- c -->'],
+  ];
+  const ended = [
+    ...endings.map(([name, line]) => [name, `> - item\n${line}\n>     `]),
+    ['a heading in the quote', '> - item\n> # title\n>     '],
+    ['a fence in the quote', '> - item\n> ```\n> x\n> ```\n>     '],
+    ['a heading before an inner quote', '> > - item\n# title\n> >     '],
+    ['a heading in an outer quote', '> > - item\n> # title\n> >     '],
+    ['a list item in an outer quote', '> > - item\n> - b\n> >     '],
+    ['a heading in an inner quote', '> > - item\n> > # title\n> >     '],
+    ['a heading that leaves two quoted lists', '> - a\n> > - item\n> # title\n>     '],
+  ];
+  const goingOn = [
+    ['a definition', '> - item\n[a]: b\n>     '],
+    ['a number that cannot break into the text', '> - item\n10. b\n>     '],
+    ['such a number before a tab', '> - item\n10. b\n>\t'],
+    ['such a number after code in an inner quote', '> - item\n> >     x\n 10. b\n>\t'],
+    ['a footnote', '> > - item\n> [^1]: a\n> >     '],
+    ['a table row', '> - item\n| a |\n>     '],
+    ['text', '> - item\ntext\n>     '],
+    ['an indented heading in the quote', '> - item\n>   # title\n>     '],
+    ['a comment in the quote', '> - item\n> <!-- c -->\n>     '],
+  ];
+  const isCode = (text: string) => maskCode(text)[text.indexOf('[[')] === CODE;
+
+  it.each(ended)('finds a link and an image after %s', (_case, before) => {
+    expect(isCode(`${before}[[N]]`)).toBe(true);
+    expect(found(`${before}![[photo.png]]`)).toEqual([]);
+  });
+
+  it.each(goingOn)('keeps the list after %s', (_case, before) => {
+    expect(isCode(`${before}[[N]]`)).toBe(false);
+    expect(found(`${before}![[photo.png]]`)).toEqual([['photo.png', '']]);
+  });
+});

@@ -216,8 +216,12 @@ const HEADING = /^ {0,3}#{1,6}\s/;
 const QUOTE_MARKS = /^(?: {0,3}> ?)*/;
 // In Obsidian, one to three spaces and a tab do not make indented code, unless a quote mark follows.
 const SPACED_TAB = /^ {1,3}\t(?![ \t]*>)/;
-// Lines that a quote cannot take in without its mark, so it ends there.
-const ENDS_QUOTE = /^ {0,3}(?:#{1,6}\s|([-*_])(?:\s*\1){2,}\s*$|<[!/?a-z]|\[[^\]]+\]:)/i;
+const RULE = /^ {0,3}([-*_])(?:\s*\1){2,}\s*$/;
+const HTML = /^ {0,3}<[!/?a-z]/i;
+// A quote takes in a numbered item that does not start at 1, even without its mark.
+const LATER_NUMBER = /^[ \t]*(?!1[.)])\d+[.)]/;
+// Besides a heading, a rule and HTML, a quote cannot take in a definition without its mark.
+const DEFINITION = /^ {0,3}\[[^\]]+\]:/;
 
 /** Width of text that has only spaces, tabs and a list marker. */
 function columns(text: string) {
@@ -271,7 +275,15 @@ export function maskCode(content: string) {
       if (LIST_ITEM.test(line)) listIndents[0] = columns(LIST_PREFIX.exec(line)?.[0] ?? '');
       codeCanFollow = true;
       blankDepth = line.trim() ? Infinity : 0;
-      openQuote = splitQuote(line).quoteDepth;
+      const { quoteDepth, rest } = splitQuote(line);
+      openQuote = quoteDepth;
+      // A fence ends the lists of inner quotes, and a list that it is not indented into.
+      if (rest.trim()) {
+        listIndents.length = Math.min(listIndents.length, quoteDepth + 1);
+        if (quoteDepth && !LIST_ITEM.test(rest)) {
+          listIndents[quoteDepth] = Math.min(listIndents[quoteDepth] ?? 0, indentOf(rest));
+        }
+      }
     },
     (line, index, inList) => {
       let position = Math.min(spanLeft, line.length);
@@ -311,14 +323,36 @@ export function maskCode(content: string) {
             );
           }
         }
-        if (LIST_ITEM.test(rest)) {
+        // A heading or a rule ends a list unless it is indented into it, even after text.
+        const rule = RULE.test(rest);
+        const endsList = rule || HEADING.test(rest);
+        // In a quote, a rule of spaced characters is not taken for a list item.
+        const listItem = !(quoteDepth && rule) && LIST_ITEM.test(rest);
+        // A line that ends a quote ends the lists in it too. A footnote goes on with the quote.
+        const breaksIn =
+          listItem &&
+          !rest.trimStart().startsWith('[^') &&
+          !(quoteDepth < openQuote && LATER_NUMBER.test(rest));
+        if (endsList || HTML.test(rest) || breaksIn) {
+          listIndents.length = Math.min(listIndents.length, quoteDepth + 1);
+        }
+        if (listItem) {
           const prefix = LIST_PREFIX.exec(rest)?.[0];
           // A footnote has no marker, and its text is indented by four.
           listIndents[quoteDepth] = prefix ? columns(prefix) : 4;
-        } else if (codeCanFollow && (blankDepth === Infinity || blankDepth <= quoteDepth)) {
+        } else if (
+          (quoteDepth && endsList) ||
+          (codeCanFollow && (blankDepth === Infinity || blankDepth <= quoteDepth))
+        ) {
           listIndents[quoteDepth] = Math.min(listIndents[quoteDepth] ?? 0, indent);
         }
-        if (quoteDepth > openQuote || LIST_ITEM.test(rest) || ENDS_QUOTE.test(rest)) {
+        if (
+          quoteDepth > openQuote ||
+          listItem ||
+          endsList ||
+          HTML.test(rest) ||
+          DEFINITION.test(rest)
+        ) {
           openQuote = quoteDepth;
         }
         // A quote that starts in the line of a list marker goes on in the same way.
