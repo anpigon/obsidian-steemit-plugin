@@ -66,9 +66,9 @@ function readAnswer(status: number, text: string): string {
   }
   if (answer.error || answer.success === false || status < 200 || status > 299) {
     const reason = refusal(answer.error)?.slice(0, 200);
-    throw new Error(
-      `The image host refused it (${reason ? `${reason}, ` : ''}HTTP status ${status}).`,
-    );
+    const message = `The image host refused it (${reason ? `${reason}, ` : ''}HTTP status ${status}).`;
+    // After a server error, the image may have been stored all the same.
+    throw new Error(status >= 500 ? `${message} The image may already be public.` : message);
   }
   if (!isImageUrl(answer.url)) {
     throw new Error('The image host gave no usable address. The image may already be public.');

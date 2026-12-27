@@ -226,6 +226,44 @@ describe('Publisher.generate with Dataview and links', () => {
     const result = await generateLinked(`[[note|${price}]]`, frontMatter);
     expect(result.body).toBe(expected);
   });
+
+  const url = 'https://x/y';
+
+  it.each([
+    '```bash\nif [[ -f notes.txt ]]; then\n```',
+    '~~~\n[[n]]\n~~~',
+    '- item\n\n  ```\n  [[n]]\n  ```',
+    '> ```\r\n> [[n]]\r\n> ```',
+    'text\n\n    [[n]]\n',
+    '`[[n]]`',
+    '``a ` [[n|b]]``',
+    '`one\n[[n]] two`',
+    // Brackets of which one pair is in code.
+    '`[[` n]]',
+    '[[n `]]`',
+    '[[n `x]]` y]]',
+  ])('leaves the brackets in the code of %j as they are', async code => {
+    const result = await generateLinked(`[[n]]\n\n${code}\n\n[[n]] and [[n]]`, {
+      permlink: 'p',
+      url,
+    });
+    const link = `[n](${url})`;
+    expect(result.body).toBe(`${link}\n\n${code}\n\n${link} and ${link}`);
+  });
+
+  it.each([
+    ['`[[` and [[n]]', `\`[[\` and [n](${url})`],
+    ['[[n `x]]` and [[n]]', `[[n \`x]]\` and [n](${url})`],
+    ['[[n|`x`]]', `[\`x\`](${url})`],
+    ['\\[[n]]', `\\[n](${url})`],
+  ])('changes only the link in %j', async (text, expected) => {
+    expect((await generateLinked(text, { permlink: 'p', url })).body).toBe(expected);
+  });
+
+  it('does not change a title that looks like a link', async () => {
+    const result = await generateLinked('[[a]] [[b]]', { permlink: 'p', url, title: '[[b]]' });
+    expect(result.body).toBe(`[[[b]]](${url}) [[[b]]](${url})`);
+  });
 });
 
 describe('tags', () => {

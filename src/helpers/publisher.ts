@@ -3,6 +3,7 @@ import type SteemitPlugin from '../main';
 import { accountOf } from './note-account';
 import { makeDefaultPermlink, stripFrontmatter, stripObsidianComments } from './utils';
 import { stripValueComments } from './dataview';
+import { CODE, maskCode } from './comments';
 import { type RenderedQuery, findCommentLeaks, readCommentData } from './comment-leaks';
 import { readImage } from './image-upload';
 import {
@@ -134,7 +135,11 @@ export class Publisher {
     const parts: BodyPart[] = [];
     const listed = new Map<string, ListedImage>();
     const skipped = new Map<string, string>();
+    // Of the whole text, because a part alone does not show whether it is inside code.
+    const mask = maskCode(text);
     let position = 0;
+    const textUntil = (end?: number) =>
+      this.renderLinksToFullPath(text.slice(position, end), file, mask.slice(position, end));
 
     for (const { start, end, path, alt } of findEmbeds(text)) {
       const target = metadataCache.getFirstLinkpathDest(getLinkpath(path), file.path);
@@ -157,11 +162,11 @@ export class Publisher {
         }
         listed.set(image.path, image);
       }
-      parts.push(await this.renderLinksToFullPath(text.slice(position, start), file));
+      parts.push(await textUntil(start));
       parts.push({ alt: namesFile(alt, target.path) ? '' : alt, image });
       position = end;
     }
-    parts.push(await this.renderLinksToFullPath(text.slice(position), file));
+    parts.push(await textUntil());
 
     return {
       parts,
@@ -170,14 +175,27 @@ export class Publisher {
     };
   }
 
-  async renderLinksToFullPath(text: string, file: TFile): Promise<string> {
-    let result = text.toString();
+  /** Leaves code as it is. `mask` is what `maskCode` gives for the text. */
+  async renderLinksToFullPath(text: string, file: TFile, mask = maskCode(text)): Promise<string> {
+    let result = '';
+    let position = 0;
 
     const linkedFileRegex = /\[\[(.*?)\]\]/g;
-    const linkedFileMatches = result.match(linkedFileRegex);
+    // Brackets in code open no link. The mask itself would also hide escaped characters.
+    const visible = text.replace(/\[/g, (char, index: number) =>
+      mask[index] === CODE ? CODE : char,
+    );
+    const linkedFileMatches = [...visible.matchAll(linkedFileRegex)];
 
-    if (linkedFileMatches) {
-      for (const linkMatch of linkedFileMatches) {
+    if (linkedFileMatches.length) {
+      for (const { index, 0: match } of linkedFileMatches) {
+        const end = index + match.length;
+        if (mask[end - 1] === CODE) continue;
+        const linkMatch = text.slice(index, end);
+        const replaceWith = (link: string) => {
+          result += text.slice(position, index) + link;
+          position = end;
+        };
         try {
           const textInsideBrackets = linkMatch.substring(
             linkMatch.indexOf('[') + 2,
@@ -196,25 +214,22 @@ export class Publisher {
           );
           if (!linkedFile) {
             // 내부 파일 링크가 없는 경우 prettyName만 표시한다.
-            result = result.replace(linkMatch, () => prettyName);
+            replaceWith(prettyName);
           }
           if (linkedFile?.extension === 'md') {
             const frontmatter = this.plugin.app.metadataCache.getFileCache(linkedFile)?.frontmatter;
             if (frontmatter && 'permlink' in frontmatter) {
               const { permlink, title, url } = frontmatter;
               if (url) {
-                result = result.replace(linkMatch, () => `[${title || prettyName}](${url})`);
+                replaceWith(`[${title || prettyName}](${url})`);
               } else {
                 // The account of the linked note, whichever account publishes this one.
                 const account = accountOf(frontmatter, this.plugin.settings);
-                result = result.replace(
-                  linkMatch,
-                  () => `[${title || prettyName}](/@${account}/${permlink})`,
-                );
+                replaceWith(`[${title || prettyName}](/@${account}/${permlink})`);
               }
             } else {
               // 내부 파일 링크가 tistoryPostUrl이 없는 경우 prettyName만 표시한다.
-              result = result.replace(linkMatch, () => prettyName);
+              replaceWith(prettyName);
             }
           }
         } catch (err) {
@@ -224,6 +239,6 @@ export class Publisher {
       }
     }
 
-    return result;
+    return result + text.slice(position);
   }
 }

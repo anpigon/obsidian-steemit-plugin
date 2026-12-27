@@ -95,7 +95,7 @@ The plugin uploads a copy without the location and other hidden metadata, such a
 - Turn off **Upload images** in that window to publish without uploading. The post then has the text of the embeds, and the images do not show.
 - Images of other types, such as SVG, and images that cannot be found are listed as not uploaded. So are damaged or incomplete files, and those with an unusual colour profile, because the plugin cannot remove their hidden metadata. These images do not stop the post.
 - The name of an uploaded file is not sent, and is not in the post. An image that is not uploaded keeps its embed in the text of the post, with the name. The alt text is the one in the note, as in `![[photo.png|My cat]]`. A size, such as `300`, is left out, and so is a label that is only the name of the file.
-- If an upload is tried and fails, the post is not published. A notice names the image and the reason, and tells which images are already public. The same applies when the note, one of the images, the post on Steemit, the account or its key changes during the upload.
+- If an upload is tried and fails, the post is not published. A notice names the image and the reason, and tells which images are already public. If the image host may have stored the image all the same, for example after a server error, the notice says that it may already be public. The same applies when the note, one of the images, the post on Steemit, the account or its key changes during the upload.
 - The plugin remembers the address of each uploaded image on this device, by its content. When you publish the note again, only new and changed images are uploaded.
 
 Images written as HTML or as a reference, such as `![My cat][cat]`, are not uploaded or listed.

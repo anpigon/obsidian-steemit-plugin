@@ -553,6 +553,19 @@ describe('uploading', () => {
     expect(bodyOf(t.posts[0])).toBe('![](https://host/A) ![](https://host/B)');
   });
 
+  it('says once that the image may be public after a server error, and publishes nothing', async () => {
+    const t = await setup('![[a.png]] ![[b.png]]', two);
+    const { answer } = t.host;
+    t.host.answer = async content =>
+      content === 'B' ? { status: 503, text: '<html></html>' } : answer(content);
+    await t.publish();
+    expect(t.contents()).toEqual(['A', 'B']);
+    expect(t.posts).toEqual([]);
+    expect(notices()).toContain(
+      'The post was not published. "b.png" could not be uploaded. The image host refused it (HTTP status 503). The image may already be public. These images are already public: "a.png".',
+    );
+  });
+
   it.each([
     [
       'is changed',
@@ -829,6 +842,23 @@ describe('the preview', () => {
     await t.press();
     expect(t.posts).toHaveLength(2);
     expect(t.posts[1].body).toBe(source);
+  });
+
+  // An image between the two ends of code must not make the code look like text.
+  it.each([
+    ['a code block', '```\n[[n]]\n```\n![[a.png]]\n```\n[[n]]\n```'],
+    ['code that goes on after an image in a list', '- `[[n]]` ![[a.png]] `[[n]]`\n\n      [[n]]'],
+    ['a line that an image starts', '![[a.png]]    [[m]] `[[n]]`'],
+  ])('leaves the brackets in %s next to an image, as the post does', async (_case, text) => {
+    const t = await setup(`[[n]]\n\n${text}\n\n[[n]]`, { 'a.png': 'A' });
+    await t.open();
+    const { source } = await t.preview();
+    await t.press();
+    const expected = `n\n\n${text.replace('[[m]]', 'm')}\n\nn`;
+    expect(source.split('\n\n<center>')[0]).toBe(
+      expected.replace('![[a.png]]', '![](⟨address of a.png⟩)'),
+    );
+    expect(bodyOf(t.posts[0])).toBe(expected.replace('![[a.png]]', '![](https://host/A)'));
   });
 
   it('is what is sent when nothing is uploaded', async () => {
