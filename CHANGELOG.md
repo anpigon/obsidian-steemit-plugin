@@ -2,6 +2,28 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [0.9.0](https://github.com/anpigon/obsidian-steemit-plugin/compare/0.8.0...0.9.0) (2026-12-27)
+
+
+### Features
+
+* **Import post into a new note** creates a note from the address of a post ([#51](https://github.com/anpigon/obsidian-steemit-plugin/pull/51)). No open note is needed, and no file is replaced: a name that is taken gets a number.
+* **Back up all posts of an account** saves every post of an account as notes in a folder ([#52](https://github.com/anpigon/obsidian-steemit-plugin/pull/52)). It needs no posting key. You can stop it, and the next run continues.
+* you can share the rewards of a post with up to 8 other accounts ([#54](https://github.com/anpigon/obsidian-steemit-plugin/pull/54)). Select **Add beneficiary** in the publish window. This cannot be changed after publishing, so the window and the preview show the final split first.
+
+### Bug Fixes
+
+* double brackets in code blocks and inline code are published as written ([#64](https://github.com/anpigon/obsidian-steemit-plugin/pull/64)). Before, shell code such as `if [[ -f notes.txt ]]` lost its brackets.
+* only `dataview` blocks are run as Dataview queries ([#61](https://github.com/anpigon/obsidian-steemit-plugin/pull/61)). A `dataviewjs` block stays in the post as it is.
+* **Import from URL** works for a post with broken metadata ([#51](https://github.com/anpigon/obsidian-steemit-plugin/pull/51)), and keeps tags that are a single number ([#61](https://github.com/anpigon/obsidian-steemit-plugin/pull/61))
+* after a server error during an image upload, the message says that the image may already be public ([#64](https://github.com/anpigon/obsidian-steemit-plugin/pull/64))
+
+### Known limits
+
+* a backup leaves out comments and reposts, and images stay as links. A post that is already saved is skipped, so later changes of it are not in the backup.
+* beneficiaries are not saved in the note or the settings, and an update of a post does not change them
+* for some lines that mix quotes and indentation, Obsidian shows code but the plugin does not recognise it. Double brackets there are still converted.
+
 ## [0.8.0](https://github.com/anpigon/obsidian-steemit-plugin/compare/0.7.0...0.8.0) (2026-12-26)
 
 
