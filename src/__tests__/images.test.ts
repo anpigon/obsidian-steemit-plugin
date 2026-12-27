@@ -125,3 +125,52 @@ describe('finding embeds', () => {
     expect(bodyWithImages(parts)).toBe('a ![A cat](https://x/i.png) b ![](https://x/i.png)');
   });
 });
+
+// Each expectation is what Obsidian shows. It is not always what CommonMark says.
+describe('code next to quotes', () => {
+  const isCode = (text: string) =>
+    [...text.matchAll(/\[\[N\]\]/g)].map(({ index }) => maskCode(text)[index] === CODE);
+
+  it.each([
+    ['indented code right after a quote', '> quote\n    [[N]]'],
+    ['indented code that leaves an inner quote', '> > quote\n>     [[N]]'],
+    ['indented code in a quote after a list', '- item\n\n>     [[N]]'],
+    ['indented code in a quote inside a list item', '- item\n\n  >     [[N]]'],
+    ['a tab after a quote mark', '>\t[[N]]'],
+    ['a tab after a quote mark with a space', '> > quote\n> \t[[N]]'],
+    ['a tab after an inner quote mark', '>>\t[[N]]'],
+    ['a quote mark after the tab', '>\t> [[N]]'],
+    ['indented code after a lazy line of a quote', '> quote\nlazy\n    [[N]]'],
+    ['indented code after a quoted list', '> - item\n    [[N]]'],
+    ['a list marker that is indented after a quote', '> quote\n    - [[N]]'],
+    ['indented code after an embedded image in a quote', '> quote\n    ![[N]]'],
+    ['code after a quoted list has ended', '> - item\n>\n> > quote\n>     [[N]]'],
+  ])('finds %s', (_case, text) => {
+    expect(isCode(text)).toEqual([true]);
+  });
+
+  it.each([
+    ['an indented lazy line of a paragraph in a quote', '> quote\n>     [[N]]'],
+    ['an indented line after a paragraph', 'text\n    [[N]]'],
+    ['an indented line after a blank line ends a quote', '> quote\n\ntext\n    [[N]]'],
+    ['an indented quote mark after a quote', '> quote\n    > [[N]]'],
+    ['a tab after a quote mark inside a paragraph', '> quote\n>\t[[N]]'],
+    ['a paragraph of a quoted list item', '> - item\n>\n>     [[N]]'],
+    ['a paragraph of a quoted list item after a tab', '> - item\n>\n>\t[[N]]'],
+    ['a quoted list item that goes on after an inner quote', '> - item\n> > quote\n>     [[N]]'],
+    ['a list item that goes on after a quote', '- item\n> quote\n    [[N]]'],
+    ['a list item that goes on after a quote in it', '- item\n\n  >     code\n\n    [[N]]'],
+    ['an indented line after a heading that ends a quote', '> quote\n# title\ntext\n    [[N]]'],
+    ['an indented line after a rule that ends a quote', '> quote\n---\ntext\n    [[N]]'],
+    ['an indented line after a fence that ends a quote', '> q\n```\na\n```\ntext\n    [[N]]'],
+    ['a list item that goes on after an empty quote line', '- item\n>\ntext\n    [[N]]'],
+    ['a list item that goes on after a quote with an empty line', '- item\n> \n> quote\n    [[N]]'],
+    ['a lazy line of a quote that starts after a list marker', '- > quote\n>     [[N]]'],
+    ['a tab after a quote mark under such a quote', '- > quote\n> \t[[N]]'],
+    ['a tab after a quote mark under a table row', '> quote\n| a |\n>\t[[N]]'],
+    ['a space before a tab after a quote', '> quote\n \t[[N]]'],
+    ['a space before a tab after code that ends a quote', '> quote\n    code\n \t[[N]]'],
+  ])('keeps %s as text', (_case, text) => {
+    expect(isCode(text)).toEqual([false]);
+  });
+});

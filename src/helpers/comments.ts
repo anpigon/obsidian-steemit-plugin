@@ -212,6 +212,12 @@ export const ESCAPED = '\x01';
 
 const LIST_PREFIX = /^[ \t]*(?:[-*+]|\d+[.)])(?:[ \t]{1,4}(?=\S)|)/;
 const HEADING = /^ {0,3}#{1,6}\s/;
+// Unlike `QUOTE_PREFIX`, this leaves a tab after a quote mark, where Obsidian counts it as indent.
+const QUOTE_MARKS = /^(?: {0,3}> ?)*/;
+// In Obsidian, one to three spaces and a tab do not make indented code, unless a quote mark follows.
+const SPACED_TAB = /^ {1,3}\t(?![ \t]*>)/;
+// Lines that a quote cannot take in without its mark, so it ends there.
+const ENDS_QUOTE = /^ {0,3}(?:#{1,6}\s|([-*_])(?:\s*\1){2,}\s*$|<[!/?a-z]|\[[^\]]+\]:)/i;
 
 /** Width of text that has only spaces, tabs and a list marker. */
 function columns(text: string) {
@@ -243,13 +249,18 @@ function paragraphFrom(lines: string[], index: number) {
  */
 export function maskCode(content: string) {
   const lines = splitLines(content);
+  const hasQuote = lines.some(line => splitQuote(line).quoteDepth);
   let mask = '';
   /** How many characters of the next line belong to a code span of this one. */
   let spanLeft = 0;
-  let listIndent = 0;
-  let quoteBefore = 0;
+  /** The indent of the text of a list, for each depth of quotes. A list outside a quote has none in it. */
+  const listIndents = [0];
+  /** The depth of the quote that a line without its marks can still belong to. */
+  let openQuote = 0;
   // Whether indented code can start or go on here.
   let codeCanFollow = true;
+  /** How many quote marks the line before has, if it is blank. */
+  let blankDepth = 0;
 
   const fill = (text: string, char: string) => text.replace(/[^\r\n]/g, char);
 
@@ -257,34 +268,70 @@ export function maskCode(content: string) {
     lines,
     line => {
       mask += fill(line, CODE);
-      if (LIST_ITEM.test(line)) listIndent = columns(LIST_PREFIX.exec(line)?.[0] ?? '');
+      if (LIST_ITEM.test(line)) listIndents[0] = columns(LIST_PREFIX.exec(line)?.[0] ?? '');
       codeCanFollow = true;
+      blankDepth = line.trim() ? Infinity : 0;
+      openQuote = splitQuote(line).quoteDepth;
     },
     (line, index, inList) => {
       let position = Math.min(spanLeft, line.length);
       spanLeft -= position;
       mask += fill(line.slice(0, position), CODE);
 
-      const { quoteDepth, rest } = splitQuote(line);
+      const marks = QUOTE_MARKS.exec(line)?.[0] ?? '';
+      const quoteDepth = marks.split('>').length - 1;
+      const rest = line.slice(marks.length);
       if (position === 0 && rest.trim()) {
         const indent = indentOf(rest);
-        const afterBreak = codeCanFollow || quoteDepth > quoteBefore;
+        // A line with fewer quote marks goes on with the text of the quote, but indented code ends it.
+        const leavesQuote = quoteDepth < openQuote && !rest.trimStart().startsWith('>');
+        const afterBreak = codeCanFollow || quoteDepth > openQuote || leavesQuote;
+        const listIndent = quoteDepth
+          ? (listIndents[quoteDepth] ?? 0)
+          : inList
+            ? listIndents[0]
+            : 0;
+        // A note without quotes is left to the rules above.
+        const spacedTab = hasQuote && !listIndent && SPACED_TAB.test(rest);
         // The comments above miss this code on purpose: code is where a comment would be published.
-        if (afterBreak && indent >= (inList ? listIndent : 0) + 4) {
+        if (afterBreak && indent >= listIndent + 4 && !spacedTab) {
           mask += fill(line, CODE);
           codeCanFollow = true;
+          blankDepth = Infinity;
+          openQuote = quoteDepth;
           return { open: false };
+        }
+        if (blankDepth < Infinity) {
+          // A list ends at a line, or at a quote mark, that is indented less than its text.
+          const outer = marks.split('>');
+          for (let depth = blankDepth; depth < quoteDepth; depth++) {
+            listIndents[depth] = Math.min(
+              listIndents[depth] ?? 0,
+              indentOf(outer[depth].slice(depth ? 1 : 0)),
+            );
+          }
         }
         if (LIST_ITEM.test(rest)) {
           const prefix = LIST_PREFIX.exec(rest)?.[0];
           // A footnote has no marker, and its text is indented by four.
-          listIndent = prefix ? columns(prefix) : 4;
-        } else if (codeCanFollow) {
-          listIndent = Math.min(listIndent, indent);
+          listIndents[quoteDepth] = prefix ? columns(prefix) : 4;
+        } else if (codeCanFollow && (blankDepth === Infinity || blankDepth <= quoteDepth)) {
+          listIndents[quoteDepth] = Math.min(listIndents[quoteDepth] ?? 0, indent);
         }
+        if (quoteDepth > openQuote || LIST_ITEM.test(rest) || ENDS_QUOTE.test(rest)) {
+          openQuote = quoteDepth;
+        }
+        // A quote that starts in the line of a list marker goes on in the same way.
+        if (rest.replace(LIST_PREFIX, '').startsWith('>') && LIST_ITEM.test(rest)) {
+          openQuote = quoteDepth + 1;
+        }
+      } else if (position === 0) {
+        // A blank line ends the quotes that it has no mark for, and their lists.
+        listIndents.length = Math.min(listIndents.length, quoteDepth + 1);
+        openQuote = quoteDepth;
       }
       codeCanFollow = !rest.trim() || HEADING.test(rest);
-      quoteBefore = quoteDepth;
+      blankDepth = rest.trim() ? Infinity : quoteDepth;
 
       let paragraph: string | undefined;
       while (position < line.length) {
