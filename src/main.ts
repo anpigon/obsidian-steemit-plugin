@@ -102,7 +102,7 @@ export default class SteemitPlugin extends Plugin {
     this.addCommand({
       id: 'import-new-note',
       name: 'Import post into a new note',
-      callback: () => new ImportModal(this.app, post => this.importIntoNewNote(post)).open(),
+      callback: () => new ImportModal(this.app, (...args) => this.importIntoNewNote(...args)).open(),
     });
 
     this.addCommand({
@@ -296,12 +296,14 @@ export default class SteemitPlugin extends Plugin {
     }
   }
 
-  async importIntoNewNote(post: SteemitContent) {
+  async importIntoNewNote(post: SteemitContent, isClosed = () => false) {
     const url = postUrl(post.author, post.permlink);
     const content = noteContent(post, url ? { url } : {}, this.settings);
     const source = this.app.workspace.getActiveFile()?.path ?? '';
     const folder = this.app.fileManager.getNewFileParent(source);
-    const file = await createNote(this.app, folder, noteName(post.title, post.permlink), content);
+    const name = noteName(post.title, post.permlink);
+    const file = await createNote(this.app, folder, name, content, isClosed);
+    if (!file || isClosed()) return;
     try {
       // Reuses the current tab like a click on a file, but not a pinned one.
       await this.app.workspace.getLeaf(false).openFile(file);

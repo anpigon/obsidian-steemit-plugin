@@ -98,20 +98,20 @@ describe('createNote', () => {
   it('creates the note in the folder', async () => {
     const { app, folder, disk } = vaultWith({});
     const file = await createNote(app, folder, 'Title', 'new');
-    expect(file.path).toBe('Notes/Title.md');
+    expect(file?.path).toBe('Notes/Title.md');
     expect(disk.get('Notes/Title.md')).toBe('new');
   });
 
   it('creates the note in the root folder', async () => {
     const { app, folder } = vaultWith({}, '/');
-    expect((await createNote(app, folder, 'Title', 'new')).path).toBe('Title.md');
+    expect((await createNote(app, folder, 'Title', 'new'))?.path).toBe('Title.md');
   });
 
   it('adds numbers for names that exist, and changes none of those files', async () => {
     const files = { 'Notes/Title.md': 'first', 'Notes/Title 1.md': 'second' };
     const { app, folder, disk, create } = vaultWith(files);
-    expect((await createNote(app, folder, 'Title', 'new')).path).toBe('Notes/Title 2.md');
-    expect((await createNote(app, folder, 'Title', 'again')).path).toBe('Notes/Title 3.md');
+    expect((await createNote(app, folder, 'Title', 'new'))?.path).toBe('Notes/Title 2.md');
+    expect((await createNote(app, folder, 'Title', 'again'))?.path).toBe('Notes/Title 3.md');
     expect(Object.fromEntries(disk)).toMatchObject(files);
     expect(create).toHaveBeenCalledTimes(2);
   });
@@ -124,7 +124,7 @@ describe('createNote', () => {
   ])('counts a name that differs only in %s as taken', async (_case, existing, name) => {
     const { app, folder, disk, create } = vaultWith({ [`Notes/${existing}`]: 'old' });
     const file = await createNote(app, folder, name, 'new');
-    expect(file.path).toBe(`Notes/${name.normalize('NFC')} 1.md`);
+    expect(file?.path).toBe(`Notes/${name.normalize('NFC')} 1.md`);
     expect(create).toHaveBeenCalledTimes(1);
     expect(disk.get(`Notes/${existing}`)).toBe('old');
   });
@@ -133,7 +133,7 @@ describe('createNote', () => {
     const { app, folder, disk } = vaultWith({});
     disk.set('Notes/title.md', 'synced');
     const file = await createNote(app, folder, 'Title', 'new');
-    expect(file.path).toBe('Notes/Title 1.md');
+    expect(file?.path).toBe('Notes/Title 1.md');
     expect(disk.get('Notes/title.md')).toBe('synced');
   });
 

@@ -71,17 +71,22 @@ export function noteName(title: string, permlink: string) {
   return cleanName(title) || cleanName(permlink) || 'Untitled';
 }
 
-/** Creates a note in the folder without replacing any file, adding a number to the name if needed. */
+/**
+ * Creates a note in the folder without replacing any file, adding a number to the name if needed.
+ * Makes no further attempt once `isClosed` says so, and then returns null.
+ */
 export async function createNote(
   app: App,
   folder: TFolder,
   name: string,
   content: string,
-): Promise<TFile> {
+  isClosed = () => false,
+): Promise<TFile | null> {
   // Some file systems take names as the same when only case or Unicode form differ.
   const key = (fileName: string) => fileName.normalize('NFC').toUpperCase().toLowerCase();
 
   for (let number = 0; number < 1000; number++) {
+    if (isClosed()) return null;
     const fileName = `${number ? `${name} ${number}` : name}.md`;
     if (folder.children.some(child => key(child.name) === key(fileName))) continue;
     const path = normalizePath(`${folder.path}/${fileName}`);
