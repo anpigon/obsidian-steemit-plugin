@@ -142,7 +142,7 @@ describe('Import from URL', () => {
     expect(setValue).toHaveBeenCalledWith(`---\n${JSON.stringify(properties)}\n---\nImported body`);
   });
 
-  it.each(['not JSON', 'null', '{"tags":{"a":1}}', '{"tags":5}'])(
+  it.each(['not JSON', 'null', '{"tags":{"a":1}}', '{"tags":true}', '{"tags":null}'])(
     'imports a post with the metadata %s',
     async json_metadata => {
       const url = 'https://steemit.com/@author/my-post';
@@ -151,6 +151,13 @@ describe('Import from URL', () => {
       expect(JSON.parse(yaml)).not.toHaveProperty('tags');
     },
   );
+
+  it('keeps tags that are a single number', async () => {
+    const url = 'https://steemit.com/@author/my-post';
+    const { setValue } = await importFrom(url, { ...post, json_metadata: '{"tags":5}' });
+    const [, yaml] = (setValue.mock.calls[0][0] as string).split('---\n');
+    expect(JSON.parse(yaml)).toHaveProperty('tags', 5);
+  });
 
   it('leaves the note unchanged when the post does not exist', async () => {
     const { setValue } = await importFrom('https://steemit.com/@author/nothing', missingPost);

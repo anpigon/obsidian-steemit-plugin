@@ -23,7 +23,7 @@ export function noteContent(
     permlink: post.permlink,
     tags: Array.isArray(tags)
       ? tags.filter(tag => typeof tag === 'string' || typeof tag === 'number')
-      : typeof tags === 'string'
+      : typeof tags === 'string' || typeof tags === 'number'
         ? tags
         : undefined,
   };
@@ -36,15 +36,8 @@ export function noteContent(
   return `---\n${stringifyYaml(result)}---\n${post.body}`;
 }
 
-/** Removes what file names and links do not allow on some system. */
-function cleanName(text: string) {
-  const name = text
-    .normalize('NFC')
-    .replace(/\s+/g, ' ')
-    .replace(/[\\/:*?"<>|#^[\]\p{Cc}\p{Cs}]/gu, '')
-    .replace(/ {2,}/g, ' ')
-    .replace(/^[. ]+/, '');
-
+/** Cuts a name to the limit, and leaves no dot or space at its end. */
+function cutName(name: string) {
   let short = '';
   let bytes = 0;
   // By grapheme, so that no character or emoji is cut apart.
@@ -54,29 +47,46 @@ function cleanName(text: string) {
     short += segment;
   }
 
-  return (
-    short
-      .replace(/[. ]+$/, '')
-      // Windows reserves these, also with an extension.
-      .replace(/^(con|prn|aux|nul|conin\$|conout\$|(com|lpt)[0-9¹²³])(?= *(\.|$))/i, '$1_')
+  return short.replace(/[. ]+$/, '');
+}
+
+/** Removes what file names and links do not allow on some system. */
+function cleanName(text: string) {
+  const name = text
+    .normalize('NFC')
+    .replace(/\s+/g, ' ')
+    .replace(/[\\/:*?"<>|#^[\]\p{Cc}\p{Cs}]/gu, '')
+    .replace(/ {2,}/g, ' ')
+    .replace(/^[. ]+/, '');
+
+  // Windows reserves these, also with an extension. The cut can be what makes the name one of them.
+  const allowed = cutName(name).replace(
+    /^(con|prn|aux|nul|conin\$|conout\$|(com|lpt)[0-9¹²³])(?= *(\.|$))/i,
+    '$1_',
   );
+  return cutName(allowed);
 }
 
 export function noteName(title: string, permlink: string) {
   return cleanName(title) || cleanName(permlink) || 'Untitled';
 }
 
-/** Creates a note in the folder without replacing any file, adding a number to the name if needed. */
+/**
+ * Creates a note in the folder without replacing any file, adding a number to the name if needed.
+ * Makes no further attempt once `isClosed` says so, and then returns null.
+ */
 export async function createNote(
   app: App,
   folder: TFolder,
   name: string,
   content: string,
-): Promise<TFile> {
+  isClosed = () => false,
+): Promise<TFile | null> {
   // Some file systems take names as the same when only case or Unicode form differ.
   const key = (fileName: string) => fileName.normalize('NFC').toUpperCase().toLowerCase();
 
   for (let number = 0; number < 1000; number++) {
+    if (isClosed()) return null;
     const fileName = `${number ? `${name} ${number}` : name}.md`;
     if (folder.children.some(child => key(child.name) === key(fileName))) continue;
     const path = normalizePath(`${folder.path}/${fileName}`);

@@ -72,6 +72,10 @@ describe('the content of an imported note', () => {
     ['[1]', undefined],
     ['', undefined],
     ['{"tags":{"a":1}}', undefined],
+    ['{"tags":true}', undefined],
+    ['{"tags":null}', undefined],
+    ['{"tags":5}', 5],
+    ['{"tags":0}', 0],
     ['{"tags":"kr dev"}', 'kr dev'],
     ['{"tags":["kr",null,{"a":1},5]}', ['kr', 5]],
   ])('reads the tags of the metadata %j', (json_metadata, tags) => {
@@ -113,7 +117,7 @@ describe('the window', () => {
     enter();
     await settle();
     expect(getPost).toHaveBeenCalledWith('author', 'my-post');
-    expect(onImport).toHaveBeenCalledWith(post);
+    expect(onImport).toHaveBeenCalledWith(post, expect.any(Function));
     expect(closed).toHaveBeenCalled();
   });
 
@@ -232,7 +236,7 @@ function pluginWith(username: string, files = new Map<string, string>()) {
     },
     settings: { ...DEFAULT_SETTINGS, username, accounts: [{ name: username }] },
   });
-  return { plugin, files, openFile, getLeaf, getNewFileParent };
+  return { plugin, files, create, openFile, getLeaf, getNewFileParent };
 }
 
 describe('Import post into a new note', () => {
@@ -274,6 +278,38 @@ describe('Import post into a new note', () => {
     expect(content.endsWith('\n---\nImported body')).toBe(true);
     expect(getLeaf).toHaveBeenCalledWith(false);
     expect(openFile).toHaveBeenCalledWith(expect.objectContaining({ path: 'Inbox/제목 하나.md' }));
+  });
+
+  it.each([
+    ['whose name is taken', true],
+    ['that works', false],
+  ])('stops when the window is closed during a creation %s', async (_case, taken) => {
+    const path = 'Inbox/제목 하나.md';
+    const { plugin, files, create, openFile } = pluginWith('other');
+    vi.spyOn(SteemitClient.prototype, 'getPost').mockResolvedValue(post);
+    const modal = new ImportModal({} as never, (...args) => plugin.importIntoNewNote(...args));
+    let finish = () => {};
+    create.mockImplementationOnce(async (path, content) => {
+      await new Promise<void>(resolve => (finish = resolve));
+      files.set(path, taken ? 'synced' : content);
+      if (taken) throw new Error('File already exists.');
+      return { path } as TFile;
+    });
+    modal.onOpen();
+    const input = modal.contentEl.querySelector('input')!;
+    input.value = url;
+    input.dispatchEvent(new Event('input'));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    await settle();
+    expect(create).toHaveBeenCalledTimes(1);
+
+    modal.close();
+    finish();
+    await settle();
+    expect(create).toHaveBeenCalledTimes(1);
+    expect([...files.keys()]).toEqual([path]);
+    expect(openFile).not.toHaveBeenCalled();
+    expect(mockNotice).not.toHaveBeenCalled();
   });
 
   it('tells where the note is when it cannot be opened', async () => {

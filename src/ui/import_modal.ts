@@ -12,7 +12,7 @@ export class ImportModal extends Modal {
 
   constructor(
     app: App,
-    private readonly onImport: (post: SteemitContent) => Promise<void>,
+    private readonly onImport: (post: SteemitContent, isClosed: () => boolean) => Promise<void>,
   ) {
     super(app);
   }
@@ -73,7 +73,7 @@ export class ImportModal extends Modal {
         return;
       }
       creating = true;
-      await this.onImport(post);
+      await this.onImport(post, () => this.closed);
       this.close();
     } catch (error) {
       console.warn(error);

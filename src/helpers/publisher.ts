@@ -102,6 +102,8 @@ export class Publisher {
       try {
         const block = queryBlock[0];
         const query = queryBlock[1];
+        // Another language, such as `dataviewjs`.
+        if (/^\S/.test(query)) continue;
         const dataview = (window as DataviewWindow).DataviewAPI;
         if (dataview) {
           const markdown = await queryMarkdown(dataview, query, file.path);
