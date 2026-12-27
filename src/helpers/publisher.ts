@@ -201,9 +201,11 @@ export class Publisher {
             linkMatch.indexOf('[') + 2,
             linkMatch.lastIndexOf(']') - 1,
           );
-          let [linkedFileName, prettyName] = textInsideBrackets.split('|');
+          // Only the first pipe ends the name of the note.
+          const [target, ...label] = textInsideBrackets.split('|');
+          const prettyName = label.join('|') || target;
+          let linkedFileName = target;
 
-          prettyName = prettyName || linkedFileName;
           if (linkedFileName.includes('#')) {
             const headerSplit = linkedFileName.split('#');
             linkedFileName = headerSplit[0];
