@@ -2,19 +2,22 @@
 
 > The Steemit plugin for Obsidian is a community plugin that publishes the current Markdown note to the Steemit blockchain blogging platform. You choose the title, tags and rewards before publishing, and the post is signed on your computer with your posting key.
 
-Version 0.8.0, checked on 2026-12-27. Community plugin by anpigon, MIT license. Not an official Obsidian or Steemit product.
+Version 0.9.0, checked on 2026-12-27. Community plugin by anpigon, MIT license. Not an official Obsidian or Steemit product.
 
 ## Facts
 - Publish from your note: Run one command, check the details, press Publish.
 - Pick a community: Post to your blog or to a community you subscribe to. A category in the note or in settings is selected for you, and you can change it for a new post.
+- Share rewards: Give part of the author rewards to up to 8 other accounts, the beneficiaries. This cannot be changed after publishing; the publish window shows the final split first.
 - Tags and rewards: Set defaults once. Choose 50/50, 100% Power Up, or decline payout.
 - Images go along: PNG, JPEG, GIF and WebP images from your vault are uploaded to steemitimages.com when you publish. They are public; you can turn this off in the publish window.
 - Preview first: “Preview” in the publish window shows the text exactly as it will be sent, and how the post will look.
 - Comments stay out: %% comments %% are not published, except inside code.
 - Properties are settings: title, tags, category and permlink are read from the note and written back after publishing, together with url and steemit-record.
-- Links that keep working: A wikilink to a note you have published becomes a Steemit link.
-- Dataview results: With Dataview installed, queries are published as their results. The publish window warns you if a result may show something from a %% comment.
-- Import a post: Put a post URL in the url property and pull it into the note. This replaces the note’s content.
+- Links that keep working: A wikilink to a note you have published becomes a Steemit link. Inside code it stays as written.
+- Dataview results: With Dataview installed, dataview blocks are published as their results; dataviewjs blocks are not run. The publish window warns you if a result may show something from a %% comment.
+- Import a post: Put a post URL in the url property and run “Import from URL”. This replaces the content of the open note.
+- Import into a new note: “Import post into a new note” creates a note from a post’s address. No open note is needed, and no file is replaced.
+- Save all posts: Save all posts of an account as notes in a folder, with no posting key. You can stop and continue. Comments and reposts are left out, images stay links, and posts already saved are skipped, not updated.
 - Change a published post: The publish window tells you whether you are about to create a new post or update one you already have.
 - Several accounts: Give each account its own posting key in the settings, and choose the account in the publish window.
 - Open the post: The address is saved in the note as url, unless url holds another address. “Open published post” opens the post in your browser.
@@ -30,16 +33,16 @@ Version 0.8.0, checked on 2026-12-27. Community plugin by anpigon, MIT license. 
 ## Questions
 - Which key do I enter? Your private posting key. Not your master password, active key or owner key. The plugin compares a key you enter with your account’s public keys and saves only a posting key.
 - Where is my key kept? In Obsidian’s Keychain on this device, not in the vault. Obsidian encrypts it when the operating system offers that, and stores it unencrypted when it does not. Other plugins in the same vault can read it.
-- Are comments always removed? Text between %% and %% is left out, on its own lines or inside a sentence. The exception is code: %% in a code block, inline code, or a line indented 4 spaces or more that reads as code is published. An unclosed comment hides the rest of the note. A Dataview query can still show a field, tag or link from a comment, and the publish window warns you when it finds one.
+- Are comments always removed? Text between %% and %% is left out, on its own lines or inside a sentence. The exception is code: %% in a code block, inline code, or a line indented 4 spaces or more that reads as code is published. Double brackets [[ ]] in a code block or inline code are published as written too. An unclosed comment hides the rest of the note. A Dataview query can still show a field, tag or link from a comment, and the publish window warns you when it finds one.
 - Are images uploaded? Yes. PNG, JPEG, GIF and WebP images from your vault are uploaded to steemitimages.com when you publish, and your note is not changed. The publish window lists them first, and you can turn off “Upload images” there; the images then do not show in the post. The uploaded copy has no location, camera data or other hidden metadata, and the file name is not sent. Uploaded images are public, and it may not be possible to remove them. Other images, such as SVG files or images written as HTML, are not uploaded.
 - Does it work on mobile? No. The plugin is for desktop only.
 - Why is the community list disabled? You already have a post with this permlink, and Steem does not let an update change its community. The list can also be fixed when the plugin cannot tell whether the post from this note still exists. For a new post you can choose, even if the note or the settings have a category.
-- Can I change a post I already published? Yes. Edit the note and publish it again with the same account and permlink. The button in the window then says “Update”, and the title, text and tags of the post are replaced. Its community or main tag and its rewards stay as they are. If the post was changed on Steemit since you last published the note, the window warns you that those changes will be lost.
+- Can I change a post I already published? Yes. Edit the note and publish it again with the same account and permlink. The button in the window then says “Update”, and the title, text and tags of the post are replaced. Its community or main tag, rewards and beneficiaries stay as they are, and so does metadata that other apps have set, such as the thumbnail. If the post was changed on Steemit since you last published the note, the window warns you that those changes will be lost.
 - Can I use several accounts? Yes. Add them in the settings, each with its own posting key, and choose a default account. The publish window shows the account that will publish. It starts with the account the note was published from, if that is known, and you can choose another one. The default category, tags and rewards are the same for all accounts.
 - How do I write tags? At least one is required. Separate them with spaces or commas, or use a list property.
-- Can I import a post? Yes. Put an address such as https://steemit.com/@author/permlink in the note’s url property and run “Import from URL”. It replaces the note’s content, so use a new note. If there is no such post, the note is left as it was.
+- Can I import a post? Yes, and no posting key is needed. “Import post into a new note” asks for an address such as https://steemit.com/@author/permlink and creates a note, without an open note and without replacing a file. “Import from URL” instead replaces the content of the open note with the post in its url property; if there is no such post, the note is left as it was.
 - I used an older version. What changes? Your key is checked and moved to the Keychain, then removed from the settings file after you restart Obsidian. On your other devices you enter it again. If your vault was ever public or shared, change your posting key.
-- What does it send, and what does it cost? The plugin is free and open source under the MIT license. The plugin collects no telemetry. It talks to api.steemit.com to list your communities, check your key, look for a post you already have with the same permlink, publish and import. When you publish a note with images from your vault and “Upload images” is on, it also sends copies of the images, your username and a signature made with your posting key, but not the key itself, to steemitimages.com. Opening the preview sends nothing to Steem and uploads nothing; its “Rendered” view loads images from the web, as reading the note does. A link to the plugin is added to the end of each post.
+- What does it send, and what does it cost? The plugin is free and open source under the MIT license. The plugin collects no telemetry. It talks to api.steemit.com to list your communities, check your key, look for a post you already have with the same permlink, publish and import. When you publish with beneficiaries, only their names are sent to check that the accounts exist. To back up an account, it sends only the account name and the permlink of the last listed post. When you publish a note with images from your vault and “Upload images” is on, it also sends copies of the images, your username and a signature made with your posting key, but not the key itself, to steemitimages.com. Opening the preview sends nothing to Steem and uploads nothing; its “Rendered” view loads images from the web, as reading the note does. A link to the plugin is added to the end of each post.
 - Is this an official Obsidian product? No. It is a community plugin made by anpigon.
 
 ## Links
