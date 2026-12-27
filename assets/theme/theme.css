@@ -114,6 +114,27 @@ html:not([data-theme=dark]) main>#demo{background-color:var(--tint)}
 .dialog .target{font-size:.9rem;color:var(--muted)}
 .actions{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}
 .actions .btn{min-height:48px}
+.bene,.bene-rows{display:grid;gap:9px;font-size:.9rem}
+.bene-rows:empty{display:none}
+.bene-row{display:grid;grid-template-columns:104px minmax(0,1fr) 5.5em auto;gap:8px;align-items:center}
+.bene-add{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:flex-end}
+.bene-add p{flex:1 1 14em;color:var(--muted)}
+.bene .btn,.pv-views .btn{min-height:44px;padding:8px 14px;font-size:.9rem}
+.bene .btn:disabled{opacity:.45;cursor:default}
+.bene-aside{font-size:.84rem;color:var(--lamp)}
+.split{display:grid;gap:4px;font-size:.9rem}
+.split:empty{margin-top:-9px}
+.split.wrong{color:var(--cut)}
+.preview{font-size:.9rem}
+.pv-facts{display:grid;gap:4px}
+.pv-views{display:flex;gap:8px}
+.pv-views [aria-pressed=true]{border-color:var(--lamp);background:color-mix(in srgb,var(--lamp) 18%,transparent)}
+.pv-note{color:var(--muted);font-size:.84rem}
+.pv-post{max-height:230px;overflow:auto;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+pre.pv-post{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.78rem;line-height:1.6}
+.pv-post p+p{margin-top:10px}
+.pv-footer{text-align:center}
+.pv-footer a{color:var(--lamp);text-decoration:underline}
 .btn-quiet{background:none;border:1px solid var(--line)}
 .demo-error{color:var(--cut);font-weight:700;font-size:.9rem;min-height:1.4em}
 .signing{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:clamp(24px,6vw,90px);align-items:center;width:100%;max-width:640px}
@@ -285,6 +306,8 @@ footer{border-top:1px solid var(--line)}
   .ribbon{display:none}
   .dialog label{grid-template-columns:minmax(0,1fr);gap:4px}
   .dialog .account{grid-template-columns:auto minmax(0,1fr)}
+  .bene-row{grid-template-columns:minmax(0,1fr) 5em auto}
+  .bene-row span{grid-column:1/-1}
   .rail li span{display:none}
   .step{min-height:500px;padding:16px 12px}
   .signing{grid-template-columns:minmax(0,1fr);justify-items:center}
