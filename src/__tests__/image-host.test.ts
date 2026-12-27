@@ -78,6 +78,24 @@ describe('the answer', () => {
     expect(requestUrl).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ['<html>Bad gateway</html>', 502, true],
+    ['{"error":"Oops"}', 500, true],
+    ['{"url":"https://host/x"}', 503, true],
+    ['{"error":"Too big"}', 413, false],
+    ['', 499, false],
+    ['{"error":"Quota"}', 200, false],
+  ])('%s with status %i may leave a public image: %s', async (text, status, uncertain) => {
+    answer(text, status);
+    const { message } = await upload().then(
+      () => new Error('no failure'),
+      (error: Error) => error,
+    );
+    expect(message).toContain(`HTTP status ${status}).`);
+    expect(message.endsWith('). The image may already be public.')).toBe(uncertain);
+    expect(requestUrl).toHaveBeenCalledTimes(1);
+  });
+
   it('never puts the signature in an error', async () => {
     answer(`{"error":"No route /tester/${signature}"}`, 404);
     const refused = await upload().catch((error: Error) => error);

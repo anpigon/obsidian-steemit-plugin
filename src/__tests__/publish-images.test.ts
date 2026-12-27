@@ -553,6 +553,19 @@ describe('uploading', () => {
     expect(bodyOf(t.posts[0])).toBe('![](https://host/A) ![](https://host/B)');
   });
 
+  it('says once that the image may be public after a server error, and publishes nothing', async () => {
+    const t = await setup('![[a.png]] ![[b.png]]', two);
+    const { answer } = t.host;
+    t.host.answer = async content =>
+      content === 'B' ? { status: 503, text: '<html></html>' } : answer(content);
+    await t.publish();
+    expect(t.contents()).toEqual(['A', 'B']);
+    expect(t.posts).toEqual([]);
+    expect(notices()).toContain(
+      'The post was not published. "b.png" could not be uploaded. The image host refused it (HTTP status 503). The image may already be public. These images are already public: "a.png".',
+    );
+  });
+
   it.each([
     [
       'is changed',
