@@ -5,6 +5,65 @@ import { hero, stream } from './flow.js';
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 const clamp = v => Math.min(1, Math.max(0, v));
 
+/* Sharing rewards, with the rules and messages of the plugin. A weight of 10000 is 100%. */
+const AUTHOR = 'your-name';
+const MAX_BENEFICIARIES = 8;
+const FULL_WEIGHT = 10000;
+const SPLIT_NOTE = 'of the author rewards (curators are paid first).';
+
+const isValidName = name => name.length <= 16 && name.split('.').every(part => /^[a-z][a-z0-9-]+[a-z0-9]$/.test(part));
+
+// Read from the text, so that no floating point number is involved: `12.5` is 1250.
+function parsePercentage(text) {
+  const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(text.trim());
+  if (!match) return null;
+  const weight = Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0'));
+  return weight >= 1 && weight <= FULL_WEIGHT ? weight : null;
+}
+
+function formatPercent(weight) {
+  const rest = weight % 100;
+  const decimals = rest ? `.${String(rest).padStart(2, '0').replace(/0$/, '')}` : '';
+  return `${(weight - rest) / 100}${decimals}%`;
+}
+
+/* Returns the beneficiaries, or what is wrong and in which field of which row. */
+function readRows(rows) {
+  const beneficiaries = [];
+  let total = 0;
+  for (const [index, row] of rows.entries()) {
+    const fail = (text, key = 'account') => ({ error: `Beneficiary ${index + 1}: ${text}`, index, key });
+    const account = row.account.trim().replace(/^@/, '').trim();
+    if (!account) return fail('enter an account name.');
+    if (!isValidName(account)) return fail(`"${account}" is not an account name.`);
+    if (account === AUTHOR) return fail(`"${account}" is the author, who gets the rest anyway.`);
+    if (beneficiaries.some(other => other.account === account)) return fail(`"${account}" is listed twice.`);
+    const weight = parsePercentage(row.percent);
+    if (weight === null) return fail('enter a percentage from 0.01 to 100, with at most two decimals, such as 12.5.', 'percent');
+    total += weight;
+    beneficiaries.push({ account, weight });
+  }
+  if (total > FULL_WEIGHT) {
+    return { error: `The percentages add up to ${formatPercent(total)}, which is more than 100%.`, index: 0, key: 'percent' };
+  }
+  return { beneficiaries: beneficiaries.sort((a, b) => (a.account < b.account ? -1 : 1)) };
+}
+
+function describeSplit(beneficiaries) {
+  const rest = beneficiaries.reduce((left, { weight }) => left - weight, FULL_WEIGHT);
+  return [{ account: AUTHOR, weight: rest }, ...beneficiaries]
+    .map(({ account, weight }) => `@${account} ${formatPercent(weight)}`)
+    .join(' · ');
+}
+
+// Text only: what was typed never becomes markup.
+function make(tag, text, attributes = {}) {
+  const el = document.createElement(tag);
+  el.textContent = text;
+  for (const [name, value] of Object.entries(attributes)) el.setAttribute(name, value);
+  return el;
+}
+
 /* Publish demo. Nothing is sent and nothing is stored. */
 function demo(root) {
   const steps = [...root.querySelectorAll('[data-step]')];
@@ -13,6 +72,113 @@ function demo(root) {
   const error = root.querySelector('.demo-error');
   const field = name => root.querySelector(`[name=${name}]`);
   const initial = Object.fromEntries(['title', 'tags', 'permlink', 'reward', 'community'].map(n => [n, field(n).value]));
+  const part = name => root.querySelector(`[data-${name}]`);
+  const dialog = field('title').closest('.dialog');
+  const preview = part('preview');
+  const rowsEl = part('rows');
+  const add = part('add');
+  const split = part('split');
+  const open = part('open-preview');
+  const views = [...preview.querySelectorAll('[data-view]')];
+
+  const rowEls = () => [...rowsEl.children];
+  const input = (row, key) => row.querySelector(`[data-key=${key}]`);
+  const rows = () => rowEls().map(row => ({ account: input(row, 'account').value, percent: input(row, 'percent').value }));
+  const declines = () => field('reward').value === 'Decline payout';
+
+  /* How the author rewards are shared. Empty without beneficiaries: then there is nothing to say. */
+  function splitTexts() {
+    if (!rowsEl.children.length) return [];
+    if (declines()) return ['A post that declines its payout cannot have beneficiaries. Remove them.'];
+    const read = readRows(rows());
+    if (read.error) return [read.error];
+    return [`Rewards split: ${describeSplit(read.beneficiaries)} ${SPLIT_NOTE}`, 'This cannot be changed after publishing.'];
+  }
+  function showSplit() {
+    const texts = splitTexts();
+    split.classList.toggle('wrong', texts.length === 1);
+    // Not written again when nothing changed, or a screen reader would read it again.
+    if (split.textContent !== texts.join('')) split.replaceChildren(...texts.map(text => make('p', text)));
+  }
+  function labelRows() {
+    rowEls().forEach((row, i) => {
+      const label = `Beneficiary ${i + 1}`;
+      row.firstChild.textContent = label;
+      input(row, 'account').setAttribute('aria-label', `${label} account`);
+      input(row, 'percent').setAttribute('aria-label', `${label} percentage`);
+      row.querySelector('button').setAttribute('aria-label', `Remove ${label.toLowerCase()}`);
+    });
+    add.disabled = rowsEl.children.length >= MAX_BENEFICIARIES;
+    part('aside').hidden = !rowsEl.children.length;
+    showSplit();
+  }
+  add.addEventListener('click', () => {
+    if (rowsEl.children.length >= MAX_BENEFICIARIES) return;
+    const row = make('div', '', { class: 'bene-row' });
+    const text = (key, placeholder, mode) =>
+      make('input', '', { 'data-key': key, placeholder, inputmode: mode, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
+    const remove = make('button', 'Remove', { type: 'button', class: 'btn btn-quiet' });
+    remove.addEventListener('click', () => {
+      const i = rowEls().indexOf(row);
+      row.remove();
+      labelRows();
+      const next = rowsEl.children[i] ?? rowsEl.children[i - 1];
+      (next ? input(next, 'account') : add).focus();
+    });
+    row.append(make('span', ''), text('account', 'Account', 'text'), text('percent', 'Percent', 'decimal'), remove);
+    rowsEl.append(row);
+    labelRows();
+    input(row, 'account').focus();
+  });
+  dialog.addEventListener('input', () => {
+    error.textContent = '';
+    showSplit();
+  });
+  field('reward').addEventListener('change', showSplit);
+
+  function showView(name) {
+    const rendered = name === 'rendered';
+    part('source').hidden = rendered;
+    part('rendered').hidden = !rendered;
+    views.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.view === name)));
+    part('note').textContent = rendered
+      ? 'Rendered by Obsidian. Steemit can show the post differently. Code is not run, and embeds are shown as text.'
+      : 'This is exactly the text that is sent.';
+  }
+  function openPreview() {
+    // The same split into tags, and the same main tag, as the plugin sends.
+    const tags = field('tags').value.split(/[\s,]+/).filter(Boolean);
+    const community = field('community');
+    const facts = [
+      ['Title', field('title').value],
+      ['Tags', tags.join(', ')],
+      ['Posted to', community.selectedIndex ? `${community.value} (hive-000000)` : `My blog (${tags[0] || 'steemit'})`],
+    ].map(([name, text]) => {
+      const p = make('p', '');
+      p.append(make('strong', `${name}: `), text || 'None');
+      return p;
+    });
+    part('facts').replaceChildren(...facts, ...splitTexts().map(text => make('p', text)));
+    showView('source');
+    part('source').scrollTop = part('rendered').scrollTop = 0;
+    dialog.hidden = true;
+    preview.hidden = false;
+    views[0].focus({ preventScroll: true });
+    preview.scrollIntoView({ block: 'nearest' });
+  }
+  function closePreview() {
+    preview.hidden = true;
+    dialog.hidden = false;
+    open.focus();
+  }
+  open.addEventListener('click', openPreview);
+  part('close').addEventListener('click', closePreview);
+  views.forEach(button => button.addEventListener('click', () => showView(button.dataset.view)));
+  document.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || preview.hidden || preview.closest('[data-step]').hidden) return;
+    event.preventDefault();
+    closePreview();
+  });
 
   function show(index, focus = true) {
     steps.forEach((step, i) => (step.hidden = i !== index));
@@ -39,8 +205,27 @@ function demo(root) {
         field(missing[0]).focus();
         return;
       }
+      if (rowsEl.children.length) {
+        if (declines()) {
+          error.textContent = 'Nothing was sent, because a post that declines its payout cannot have beneficiaries. Remove them or choose other rewards.';
+          field('reward').focus();
+          return;
+        }
+        const read = readRows(rows());
+        if (read.error) {
+          error.textContent = `Nothing was sent. ${read.error}`;
+          input(rowsEl.children[read.index], read.key).focus();
+          return;
+        }
+      }
     }
-    if (next === 0) Object.entries(initial).forEach(([n, v]) => (field(n).value = v));
+    if (next === 0) {
+      Object.entries(initial).forEach(([n, v]) => (field(n).value = v));
+      rowsEl.replaceChildren();
+      labelRows();
+      preview.hidden = true;
+      dialog.hidden = false;
+    }
     show(next);
   });
   // The fields are in no form element, so that no analytics script can report form events.
