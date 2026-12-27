@@ -72,6 +72,10 @@ describe('the content of an imported note', () => {
     ['[1]', undefined],
     ['', undefined],
     ['{"tags":{"a":1}}', undefined],
+    ['{"tags":true}', undefined],
+    ['{"tags":null}', undefined],
+    ['{"tags":5}', 5],
+    ['{"tags":0}', 0],
     ['{"tags":"kr dev"}', 'kr dev'],
     ['{"tags":["kr",null,{"a":1},5]}', ['kr', 5]],
   ])('reads the tags of the metadata %j', (json_metadata, tags) => {

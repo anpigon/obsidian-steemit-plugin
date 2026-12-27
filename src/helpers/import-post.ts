@@ -23,7 +23,7 @@ export function noteContent(
     permlink: post.permlink,
     tags: Array.isArray(tags)
       ? tags.filter(tag => typeof tag === 'string' || typeof tag === 'number')
-      : typeof tags === 'string'
+      : typeof tags === 'string' || typeof tags === 'number'
         ? tags
         : undefined,
   };
