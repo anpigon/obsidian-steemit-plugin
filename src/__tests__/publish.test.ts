@@ -54,7 +54,7 @@ describe('Publisher.generate with Dataview and links', () => {
 
   function stubDataview(result: { type: string; headers?: string[]; values: unknown }) {
     const api = {
-      tryQuery: async () => result,
+      tryQuery: vi.fn(async (_query: string, _path: string) => result),
       markdownList: vi.fn((values: unknown[]) => values.join('\n')),
       markdownTable: vi.fn((headers: string[], values: unknown[][]) =>
         [headers, ...values].map(row => row.join(' | ')).join('\n'),
@@ -87,6 +87,32 @@ describe('Publisher.generate with Dataview and links', () => {
     dataview(price);
     const result = await generate('```dataview\nLIST\n```');
     expect(result.body).toBe(price);
+  });
+
+  it.each([
+    ['CRLF line endings', '```dataview\r\nLIST\r\n```', '\r\nLIST\r\n'],
+    ['spaces after the language', '```dataview  \nLIST\n```', '  \nLIST\n'],
+  ])('runs a dataview block with %s', async (_case, block, expected) => {
+    const api = stubDataview({ type: 'list', values: ['result'] });
+    const result = await generate(`${block}\nand\n${block}`);
+    expect(result.body).toBe('result\nand\nresult');
+    expect(api.tryQuery.mock.calls).toEqual([
+      [expected, undefined],
+      [expected, undefined],
+    ]);
+  });
+
+  it.each([
+    ['dataviewjs', '```dataviewjs\ndv.list([1]) // %%x%%\n```'],
+    ['dataviewjs with CRLF', '```dataviewjs\r\ndv.list([1])\r\n```'],
+    ['dataviewjs around a query', '```dataviewjs\ndv.span("```dataview\\n LIST```")\n```'],
+    ['dataview-other', '```dataview-other\nLIST\n```'],
+  ])('leaves a %s block as it is, next to a dataview block', async (_case, block) => {
+    const api = stubDataview({ type: 'list', values: ['shown %%private%%'] });
+    const result = await generate(`${block}\n${query}\n${block}\nafter %%memo%%`);
+    expect(result.body).toBe(`${block}\nshown \n${block}\nafter `);
+    expect(api.tryQuery).toHaveBeenCalledTimes(1);
+    expect(mockNotice).not.toHaveBeenCalled();
   });
 
   it('publishes no comments that a query result pulls in', async () => {
