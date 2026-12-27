@@ -24,6 +24,21 @@
   border-radius: var(--radius-m);
   user-select: text;
 }
+.steem-plugin__split:not(:empty) {
+  margin-bottom: var(--size-4-4);
+  user-select: text;
+  overflow-wrap: anywhere;
+}
+.steem-plugin__split p {
+  margin: 0;
+}
+.steem-plugin.modal-content .steem-plugin__beneficiaries .setting-item {
+  padding: var(--size-4-1) 0;
+  border: 0;
+}
+.steem-plugin__beneficiaries .setting-item-control input[type='text'] {
+  min-width: 0;
+}
 .steem-plugin__images {
   margin-bottom: var(--size-4-4);
   user-select: text;

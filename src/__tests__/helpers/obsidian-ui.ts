@@ -80,6 +80,7 @@ export function obsidianUi(notice: (message: string) => void) {
   }
   class Setting {
     el = document.createElement('div');
+    settingEl = this.el;
     descEl = document.createElement('p');
     controlEl = document.createElement('div');
     components: { setDisabled?: (disabled: boolean) => unknown }[] = [];

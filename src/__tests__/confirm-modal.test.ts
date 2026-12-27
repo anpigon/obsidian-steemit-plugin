@@ -2,6 +2,7 @@ import { MarkdownPostProcessorContext, MarkdownRenderer, request } from 'obsidia
 import { DEFAULT_FOOTER } from '../helpers/constants';
 import { takePost } from '../helpers/render-post';
 import { CommentOperation, SignedTransaction } from '../helpers/steem-crypto';
+import { Authorities } from '../helpers/key-store';
 import { MyCommunity, postRecord, SteemitClient, SteemitContent } from '../helpers/steemit-client';
 import type SteemitPlugin from '../main';
 import { RewardType, SteemitPost } from '../types';
@@ -73,6 +74,9 @@ async function open(
     rewardType: RewardType.SP,
     category,
   };
+  // Every account exists unless a test says otherwise.
+  const getAccount = vi.spyOn(SteemitClient.prototype, 'getAccount').mockClear();
+  getAccount.mockImplementation(async name => ({ name }) as unknown as Authorities);
   const connect = vi.fn(async (account: string) => connected(account));
   const onSubmit = vi.fn<PublishOptions['onSubmit']>();
   const modal = new SubmitConfirmModal(
@@ -105,6 +109,27 @@ async function open(
     /** What was handed over to be sent, with the account that it is sent from. */
     sent: () => onSubmit.mock.calls.map(([client, ...rest]) => [client.username, ...rest]),
     findPost,
+    getAccount,
+    press: (name: string) =>
+      Array.from(modal.contentEl.querySelectorAll('button'))
+        .find(button => (button.getAttribute('aria-label') ?? button.textContent) === name)
+        ?.click(),
+    /** Adds a row and fills it in. */
+    addBeneficiary(account: string, percent: string) {
+      this.press('Add beneficiary');
+      const number = modal.contentEl.querySelectorAll('[data-name^="Beneficiary "]').length;
+      const [first, second] = Array.from(
+        find(`[data-name="Beneficiary ${number}"]`).querySelectorAll('input'),
+      );
+      for (const [input, value] of [
+        [first, account],
+        [second, percent],
+      ] as const) {
+        input.value = value;
+        input.dispatchEvent(new Event('input'));
+      }
+    },
+    split: () => find('.steem-plugin__split').textContent,
     answer: (next: Answer) => (current = next),
     button: () => find<HTMLButtonElement>('.mod-cta'),
     accountStatus: () => modal.contentEl.querySelectorAll('.steem-plugin__status')[0].textContent,
@@ -1130,5 +1155,230 @@ describe('the preview', () => {
     second.press('Rendered');
     await vi.advanceTimersByTimeAsync(1000);
     expect(second.text()).toContain('could not be rendered');
+  });
+});
+
+describe('beneficiaries', () => {
+  const rows = [
+    { account: 'bob', weight: 1000 },
+    { account: 'carol', weight: 2550 },
+  ];
+  const SPLIT = '@tester 64.5% · @bob 10% · @carol 25.5% of the author rewards';
+  const addTwo = (window: Awaited<ReturnType<typeof open>>) => {
+    window.addBeneficiary('@carol', '25.5');
+    window.addBeneficiary(' bob ', '10');
+  };
+
+  it('has none at first, and then shows and sends nothing about them', async () => {
+    const { button, split, sent, getAccount } = await open(null);
+    expect(split()).toBe('');
+    button().click();
+    await settle();
+    expect(sent()).toEqual([['tester', note, { rewardType: RewardType.SP }]]);
+    expect(getAccount).not.toHaveBeenCalled();
+  });
+
+  it('shows the split and sends the rows that it was made from, sorted', async () => {
+    const window = await open(null);
+    addTwo(window);
+    expect(window.split()).toContain(SPLIT);
+    expect(window.split()).toContain('cannot be changed after publishing');
+    window.button().click();
+    await settle();
+    expect(window.getAccount.mock.calls).toEqual([['bob'], ['carol']]);
+    expect(window.sent()).toEqual([
+      ['tester', note, { rewardType: RewardType.SP, beneficiaries: rows }],
+    ]);
+  });
+
+  it('shows the split in the preview', async () => {
+    const window = await open(null);
+    addTwo(window);
+    expect(openPreview(window.modal).text()).toContain(SPLIT);
+  });
+
+  it('refuses a declined payout with a row', async () => {
+    const window = await open(null);
+    addTwo(window);
+    window.change('Rewards', RewardType.DP, 'change');
+    expect(window.split()).toContain('declines its payout cannot have beneficiaries');
+    window.button().click();
+    await settle();
+    expect(window.onSubmit).not.toHaveBeenCalled();
+    expect(mockNotice).toHaveBeenCalledWith(expect.stringContaining('declines its payout'));
+  });
+
+  it.each<[string, string, string, string]>([
+    ['the author', 'tester', '1', 'is the author'],
+    ['no account', '', '1', 'enter an account name'],
+    ['a comma', 'bob', '1,5', 'enter a percentage'],
+  ])('sends and looks up nothing with %s', async (_case, account, percent, message) => {
+    const window = await open(null);
+    window.addBeneficiary(account, percent);
+    expect(window.split()).toContain(message);
+    window.findPost.mockClear();
+    window.button().click();
+    await settle();
+    expect(window.onSubmit).not.toHaveBeenCalled();
+    expect(window.findPost).not.toHaveBeenCalled();
+    expect(window.getAccount).not.toHaveBeenCalled();
+    expect(mockNotice).toHaveBeenCalledWith(expect.stringContaining(message));
+  });
+
+  it.each<[string, () => Promise<Authorities | null>, string]>([
+    ['is missing', async () => null, 'there is no account "bob"'],
+    [
+      'cannot be looked up',
+      async () => {
+        throw new Error('offline');
+      },
+      'could not be looked up',
+    ],
+    ['never gets an answer', () => new Promise(() => {}), 'could not be looked up'],
+    [
+      'gets the answer for another one',
+      async () => ({ name: 'eve' }) as unknown as Authorities,
+      'could not be looked up',
+    ],
+  ])('sends nothing when an account %s', async (_case, lookUp, message) => {
+    const window = await open(null);
+    window.addBeneficiary('bob', '10');
+    window.getAccount.mockImplementation(lookUp);
+    window.button().click();
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(window.onSubmit).not.toHaveBeenCalled();
+    expect(mockNotice).toHaveBeenCalledWith(
+      `Nothing was sent, because ${message === 'could not be looked up' ? 'the beneficiary accounts could not be looked up. Try again' : message}.`,
+    );
+    expect(window.button().disabled).toBe(false);
+  });
+
+  it('locks the rows during the check', async () => {
+    const window = await open(null);
+    window.addBeneficiary('bob', '10');
+    window.getAccount.mockImplementation(() => new Promise(() => {}));
+    window.button().click();
+    await settle();
+    const controls = window.modal.contentEl.querySelectorAll<HTMLInputElement>(
+      '[data-name^="Beneficiary"] :is(input, button)',
+    );
+    expect(Array.from(controls, control => control.disabled)).toEqual([true, true, true]);
+  });
+
+  it('checks the author again when the account changes', async () => {
+    const window = await open(null, { names: ['tester', 'bob'] });
+    window.addBeneficiary('bob', '10');
+    expect(window.split()).toContain('@tester 90% · @bob 10%');
+    window.choose('bob');
+    await settle();
+    expect(window.split()).toContain('"bob" is the author');
+    window.button().click();
+    await settle();
+    expect(window.onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing when the account or its key changes during the lookup', async () => {
+    let current = true;
+    const first = { ...connected('tester'), isCurrent: () => current };
+    const window = await open(null, { options: { first } });
+    window.addBeneficiary('bob', '10');
+    window.getAccount.mockImplementation(async name => {
+      current = false;
+      return { name } as unknown as Authorities;
+    });
+    window.button().click();
+    await settle();
+    expect(window.onSubmit).not.toHaveBeenCalled();
+    expect(mockNotice).toHaveBeenCalledWith(expect.stringContaining('was changed in the settings'));
+  });
+
+  it('asks again when the post appears during the account lookup', async () => {
+    const window = await open(null);
+    window.addBeneficiary('bob', '10');
+    window.getAccount.mockImplementation(async name => {
+      window.answer(onSteemit());
+      return { name } as unknown as Authorities;
+    });
+    window.button().click();
+    await settle();
+    expect(window.onSubmit).not.toHaveBeenCalled();
+    expect(window.button().textContent).toBe('Update');
+  });
+
+  const existing = () => onSteemit({ beneficiaries: [{ account: 'dave', weight: 500 }] });
+
+  it('shows the split of the post in an update, and sends and looks up none', async () => {
+    const window = await open(existing());
+    expect(window.split()).toContain('@tester 95% · @dave 5%');
+    const add = () =>
+      Array.from(window.modal.contentEl.querySelectorAll('button')).find(
+        ({ textContent }) => textContent === 'Add beneficiary',
+      )!;
+    expect(add().disabled).toBe(true);
+    window.button().click();
+    await settle();
+    expect(window.sent()).toEqual([
+      ['tester', { ...note, category: 'hive-9' }, { rewardType: RewardType.SP }, existing()],
+    ]);
+    expect(window.getAccount).not.toHaveBeenCalled();
+  });
+
+  it('marks typed rows as not sent in an update, and does not check them', async () => {
+    const window = await open(permlink =>
+      Promise.resolve(permlink === 'q' ? onSteemit({ permlink: 'q', beneficiaries: [] }) : null),
+    );
+    window.addBeneficiary('', 'x');
+    window.type('q');
+    await vi.advanceTimersByTimeAsync(400);
+    expect(window.split()).toBe(
+      'This post has no beneficiaries.The rows are not sent: an update does not add or change beneficiaries.',
+    );
+    expect(openPreview(window.modal).text()).toContain('The rows are not sent');
+    window.button().click();
+    await settle();
+    expect(window.onSubmit.mock.calls[0][2]).toEqual({ rewardType: RewardType.SP });
+    expect(window.getAccount).not.toHaveBeenCalled();
+  });
+
+  it('asks again when the beneficiaries of the post changed', async () => {
+    const window = await open(onSteemit({ beneficiaries: [] }));
+    window.answer(existing());
+    window.button().click();
+    await settle();
+    expect(window.onSubmit).not.toHaveBeenCalled();
+    expect(window.split()).toContain('@dave 5%');
+  });
+
+  it('sends the rows when it is not known whether the post exists', async () => {
+    const window = await open(new Error('offline'));
+    window.addBeneficiary('bob', '10');
+    expect(window.split()).toContain('If the post exists');
+    window.button().click();
+    await settle();
+    expect(window.sent()[0][2]).toEqual({
+      rewardType: RewardType.SP,
+      beneficiaries: [{ account: 'bob', weight: 1000 }],
+    });
+  });
+
+  it('labels the rows and moves the focus when one is added or removed', async () => {
+    const window = await open(null);
+    document.body.append(window.modal.contentEl);
+    const focused = () =>
+      document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent;
+    window.press('Add beneficiary');
+    expect(focused()).toBe('Beneficiary 1 account');
+    window.addBeneficiary('bob', '10');
+    window.press('Add beneficiary');
+    window.press('Remove beneficiary 2');
+    expect(focused()).toBe('Beneficiary 2 account');
+    window.press('Remove beneficiary 2');
+    expect(focused()).toBe('Beneficiary 1 account');
+    window.press('Remove beneficiary 1');
+    expect(focused()).toBe('Add beneficiary');
+    expect(window.split()).toBe('');
+    for (let i = 0; i < 9; i++) window.press('Add beneficiary');
+    expect(window.modal.contentEl.querySelectorAll('[data-name^="Beneficiary "]')).toHaveLength(8);
+    window.modal.contentEl.remove();
   });
 });

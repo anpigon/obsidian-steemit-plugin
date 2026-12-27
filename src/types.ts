@@ -1,5 +1,6 @@
 import { FrontMatterCache } from 'obsidian';
 import type { AccountSettings } from './helpers/accounts';
+import type { Beneficiary } from './helpers/beneficiaries';
 import type { PostImages } from './helpers/images';
 
 export interface SteemitFrontMatter extends FrontMatterCache {
@@ -45,6 +46,8 @@ export interface SteemitPost {
 
 export interface SteemitPostOptions {
   rewardType: RewardType;
+  /** Sorted by account. Left out when there are none, and for an update. */
+  beneficiaries?: Beneficiary[];
   /** The images to upload first. Left out when there are none, or when the user does not want it. */
   images?: PostImages & {
     /** Looks up again whether the post and the note are still what the user has agreed to. */

@@ -10,6 +10,8 @@ export interface Preview {
   category: string;
   /** Whether it is still being checked if there is a post, which would decide the category. */
   isChecking: boolean;
+  /** How the author rewards are shared, as the publish window says it. Empty when there is nothing to say. */
+  rewards: string[];
   /** The text to be sent, with a placeholder for each address that is not known yet. */
   source: string;
   /** How many placeholders the text has. */
@@ -71,6 +73,7 @@ export class PreviewModal extends Modal {
         text: 'It is still being checked whether this post exists. An update stays where the post is.',
       });
     }
+    for (const text of preview.rewards) facts.createEl('p', { text });
     showWarnings(contentEl, preview.warnings);
     showSkipped(contentEl, preview.skipped);
     this.createViews(contentEl);

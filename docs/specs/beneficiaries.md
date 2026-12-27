@@ -86,9 +86,11 @@ Not settled: which node version and witness plugin the live network and the plug
 
 ## Open questions
 
-1. Allow adding beneficiaries in an update, to a post without votes or beneficiaries? **Recommended: no.** It is a second flow that a vote can break at any moment.
-2. Remember beneficiaries in the settings or the note? **Recommended: no.** Retyping is rare: they are set once per post.
-3. Should a failed account lookup block publishing? **Recommended: yes.**
+None. The maintainer decided on 2026-12-27:
+
+1. An update never adds beneficiaries, also not to a post without votes or beneficiaries.
+2. Beneficiaries are not remembered, neither in the settings nor in the note.
+3. A failed account lookup blocks publishing.
 
 [ops-route]: https://github.com/steemit/steem/blob/b2f8567887b100996f44605dfa96343ee84136d6/libraries/protocol/include/steem/protocol/steem_operations.hpp#L107-L124
 [ops-ext]: https://github.com/steemit/steem/blob/b2f8567887b100996f44605dfa96343ee84136d6/libraries/protocol/include/steem/protocol/steem_operations.hpp#L196-L204
