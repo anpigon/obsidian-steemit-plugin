@@ -10,11 +10,13 @@ Post directly to your Steemit from Obsidian.
 - To publish from more than one account, see [Several accounts](#several-accounts)
 - To share the rewards of a post, for example with a co-author, see [Sharing rewards](#sharing-rewards)
 - Use the "Publish current note" command to upload the current page to your Steemit website
+- Use the "Import post into a new note" command to copy a post into your vault, see [Importing a post](#importing-a-post)
+- Use the "Back up all posts of an account" command to save every post of an account as notes, see [Backing up all posts](#backing-up-all-posts)
 - Use the "Open published post" command to open the post of the current note in your browser
 
 ## Account and network use
 
-Publishing requires a Steemit account and its private posting key. Importing a post from a URL does not. The plugin connects to https://api.steemit.com (the Steemit API) to load the community list of the account in the publish window, to look up whether that account already has a post with the permlink in that window (only the username and the permlink are sent), to check that each beneficiary account exists when you publish with beneficiaries (only their names are sent), to publish the post (signed locally with the posting key, the key itself is not sent), to fetch a post when importing from a URL, and to read an account's public keys so that its posting key can be checked (only the username is sent). That check runs when you enter a key, when you select **Check key**, before the publish window opens, when you choose an account in it, when a key stored by an older version is moved, and when the Keychain has a secret that may hold the key of an account without one, which is looked for when Obsidian starts, when you add an account and before you publish from it. An account that is not in your settings is not looked up in the publish window.
+Publishing requires a Steemit account and its private posting key. Importing a post and backing up an account do not. The plugin connects to https://api.steemit.com (the Steemit API) to load the community list of the account in the publish window, to look up whether that account already has a post with the permlink in that window (only the username and the permlink are sent), to check that each beneficiary account exists when you publish with beneficiaries (only their names are sent), to publish the post (signed locally with the posting key, the key itself is not sent), to fetch a post when you import it, to list the posts of an account when you back it up (only the account name and the permlink of the last listed post are sent, and nothing before you press the button), and to read an account's public keys so that its posting key can be checked (only the username is sent). That check runs when you enter a key, when you select **Check key**, before the publish window opens, when you choose an account in it, when a key stored by an older version is moved, and when the Keychain has a secret that may hold the key of an account without one, which is looked for when Obsidian starts, when you add an account and before you publish from it. An account that is not in your settings is not looked up in the publish window.
 
 If the note shows images from your vault, the plugin also connects to https://steemitimages.com (the image host of Steemit) when you publish. It sends copies of the images that the publish window lists, without their hidden metadata, your username and a signature made with the posting key, but not the key itself. Nothing is sent there before you press the button, or when you turn off **Upload images**. See [Images](#images).
 
@@ -98,6 +100,31 @@ The plugin uploads a copy without the location and other hidden metadata, such a
 
 Images written as HTML or as a reference, such as `![My cat][cat]`, are not uploaded or listed.
 
+## Importing a post
+
+There are two commands. Neither needs a posting key, and both take the address of a post, such as `https://steemit.com/@author/permlink`.
+
+- **Import post into a new note** asks for the address and creates a note. It works without an open note. The note goes to the folder that Obsidian uses for new notes, and opens in the current tab, or in a new one if that tab is pinned.
+- **Import from URL** replaces the text of the open note with the post that its `url` property points to.
+
+In both, the note gets the text of the post and its `category`, `title`, `permlink` and `tags`. A new note also gets its `url`. If the post is one of your accounts, it gets `steemit-record` too, so that publishing the note again updates the post.
+
+The name of a new note is the title of the post, without the characters that file names and links do not allow (`\ / : * ? " < > | # ^ [ ]`), and shortened if it is very long. A post without a usable title gets its permlink as the name. No file is replaced: when the name is taken, a number is added, as in `Title 1`.
+
+## Backing up all posts
+
+**Back up all posts of an account** saves the posts of an account as notes. It needs no posting key and no open note, and it works for any account, also one of another person. The window starts with your default account; enter another name (a leading `@` is fine) if you like. The folder is `Steemit backup` unless you change it, and it is created when needed. `/` is the whole vault.
+
+Each note is made like a new note of [Importing a post](#importing-a-post): the text of the post with its `category`, `title`, `permlink`, `tags` and `url`, and `steemit-record` for your own accounts. No file is replaced or changed.
+
+- **Skipped:** a post that a note in the folder or its subfolders already has in its `url` property, also when you renamed, moved or edited that note. Skipped notes are **not updated**, so later changes of the post on Steem are not in them. To get the current text, use **Import from URL** in the note, which replaces its text.
+- A post whose address cannot be written as a `url` gets a `steemit-backup` property instead, so that it is not saved twice. Keep that property.
+- **Not included:** comments, reposts, votes and rewards. Images stay as links to where they are now.
+- The window shows how many posts are saved, skipped and failed. How many there are in all is not known before the end. At the end it lists the posts that could not be saved.
+- **Stop**, closing the window and turning off the plugin end the backup after the post in progress. What is saved stays, and the next run continues from there. Only one backup runs at a time.
+- The backup is complete only when the window says so. A list request that fails is tried 3 more times. After that, or after 5 posts in a row that cannot be saved, the backup ends and says that it is not complete.
+- The posts are listed 100 at a time, one request after the other, with a second between them.
+
 ## Updating a post
 
 The publish window looks up the permlink and tells you what will happen. The check runs again when you press the button, and nothing is sent if its result has changed.
@@ -108,7 +135,7 @@ The window looks for a post of the account that it shows.
 - **Update**: you already have a post with this permlink. The window links to it, and its title, text and tags are replaced. The community or main tag, the rewards and the [beneficiaries](#sharing-rewards) of the post stay as they are, and so does metadata that other apps have set, such as the thumbnail.
 - **Publish anyway** or **Update anyway**: the window shows a warning. For example, the note was published from another account, the check failed, so it is not known whether the post exists, the post may include private text, or the post that was published from this note was not found. That post may have been removed, or published only moments ago, so publishing creates a new post or replaces it. Because Steem does not let an update change the community, the window then keeps the `category` of the note, if it has one.
 
-After publishing, the plugin saves a short fingerprint of the post in the note's `steemit-record` property. If the post on Steemit was changed since then, for example on the website, the window warns you that those changes will be lost. Without the property there is no such warning. **Import from URL** renews it when you import a post of one of your accounts, and removes it when you import a post of someone else. If the properties cannot be saved after publishing, a notice names the account that published and links to the post. It stays until you click it, so that you can correct the note.
+After publishing, the plugin saves a short fingerprint of the post in the note's `steemit-record` property. If the post on Steemit was changed since then, for example on the website, the window warns you that those changes will be lost. Without the property there is no such warning. Importing a post of one of your accounts renews it, and **Import from URL** removes it when you import a post of someone else. If the properties cannot be saved after publishing, a notice names the account that published and links to the post. It stays until you click it, so that you can correct the note.
 
 ## The address of a post
 

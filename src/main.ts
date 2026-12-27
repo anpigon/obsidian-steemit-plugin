@@ -1,4 +1,4 @@
-import { FrontMatterCache, MarkdownView, Notice, Plugin, stringifyYaml, TFile } from 'obsidian';
+import { FrontMatterCache, MarkdownView, Notice, Plugin, TFile } from 'obsidian';
 
 import {
   Account,
@@ -7,7 +7,9 @@ import {
   listedAccounts,
   withAccounts,
 } from './helpers/accounts';
+import { Backup } from './helpers/backup';
 import { checkListed, ImageUrls, uploadImages } from './helpers/image-upload';
+import { createNote, noteContent, noteName } from './helpers/import-post';
 import { bodyWithImages } from './helpers/images';
 import { describeCheck, KeyStore } from './helpers/key-store';
 import { accountOf, noteAccount } from './helpers/note-account';
@@ -23,6 +25,8 @@ import {
 } from './helpers/utils';
 import { DEFAULT_SETTINGS, SteemitSettingTab } from './settings';
 import { SteemitPluginSettings, SteemitPost, SteemitPostOptions } from './types';
+import { BackupModal } from './ui/backup_modal';
+import { ImportModal } from './ui/import_modal';
 import { Connection, SubmitConfirmModal } from './ui/submit_confirm_modal';
 
 /** Local storage: the accounts of this vault, in case an older version saves data.json without them. */
@@ -35,6 +39,7 @@ export default class SteemitPlugin extends Plugin {
   private checkingKey = false;
   private readonly publishing = new Set<TFile>();
   private queue: Promise<unknown> = Promise.resolve();
+  private readonly backup = new Backup();
   /** Changes that are already in memory but not yet in data.json. */
   private readonly unsaved = new Set<Partial<SteemitPluginSettings>>();
 
@@ -95,6 +100,22 @@ export default class SteemitPlugin extends Plugin {
     });
 
     this.addCommand({
+      id: 'import-new-note',
+      name: 'Import post into a new note',
+      callback: () => new ImportModal(this.app, post => this.importIntoNewNote(post)).open(),
+    });
+
+    this.addCommand({
+      id: 'back-up-posts',
+      name: 'Back up all posts of an account',
+      callback: () => {
+        const modal = new BackupModal(this.app, this.backup, this.settings);
+        this.register(() => modal.close());
+        modal.open();
+      },
+    });
+
+    this.addCommand({
       id: 'open-published-post',
       name: 'Open published post',
       checkCallback: checking => {
@@ -114,6 +135,10 @@ export default class SteemitPlugin extends Plugin {
     this.addSettingTab(new SteemitSettingTab(this.app, this));
 
     this.app.workspace.onLayoutReady(() => void this.syncKey());
+  }
+
+  onunload() {
+    this.backup.unload();
   }
 
   /** data.json was changed by another device or program. */
@@ -254,21 +279,7 @@ export default class SteemitPlugin extends Plugin {
       if (!res?.author || !res.permlink) {
         throw new Error('Post not found. The note was not changed.');
       }
-      const metadata = JSON.parse(res.json_metadata || '{}') as { tags?: string[] };
-      const properties: Record<string, unknown> = {
-        ...frontmatter,
-        category: res.category,
-        title: res.title,
-        permlink: res.permlink,
-        tags: metadata.tags,
-      };
-      // The note is now a copy of this post, so an older record would name the wrong post or account.
-      if (accountNames(this.settings).includes(res.author)) {
-        properties['steemit-record'] = postRecord(res);
-      } else {
-        delete properties['steemit-record'];
-      }
-      const content = `---\n${stringifyYaml(properties)}---\n${res.body}`;
+      const content = noteContent(res, frontmatter, this.settings);
 
       if (isEditing()) {
         assertUnchanged(view.editor.getValue());
@@ -282,6 +293,21 @@ export default class SteemitPlugin extends Plugin {
     } catch (ex) {
       console.warn(ex);
       new Notice(String(ex));
+    }
+  }
+
+  async importIntoNewNote(post: SteemitContent) {
+    const url = postUrl(post.author, post.permlink);
+    const content = noteContent(post, url ? { url } : {}, this.settings);
+    const source = this.app.workspace.getActiveFile()?.path ?? '';
+    const folder = this.app.fileManager.getNewFileParent(source);
+    const file = await createNote(this.app, folder, noteName(post.title, post.permlink), content);
+    try {
+      // Reuses the current tab like a click on a file, but not a pinned one.
+      await this.app.workspace.getLeaf(false).openFile(file);
+    } catch (error) {
+      console.warn(error);
+      new Notice(`The note "${file.path}" was created, but could not be opened.`);
     }
   }
 

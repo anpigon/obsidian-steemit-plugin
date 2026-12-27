@@ -107,7 +107,7 @@ const wellFormedComment = (comment: CommentOperation): CommentOperation => ({
   json_metadata: wellFormed(comment.json_metadata),
 });
 
-function parseMetadata(json: string): Record<string, unknown> {
+export function parseMetadata(json: string): Record<string, unknown> {
   try {
     const metadata = JSON.parse(json) as unknown;
     if (metadata && typeof metadata === 'object' && !Array.isArray(metadata)) {
@@ -306,6 +306,15 @@ export class SteemitClient {
 
   async getPost(username: string, permlink: string): Promise<SteemitContent> {
     return this.call<SteemitContent>('get_content', [username, permlink]);
+  }
+
+  /**
+   * Up to 100 posts of an account, newest first, without reposts and comments. The first one is the
+   * post of `startPermlink`, when given.
+   */
+  getPostsByAuthor(author: string, startPermlink = ''): Promise<SteemitContent[]> {
+    // The node ignores the date, which is the third parameter.
+    return this.call('get_discussions_by_author_before_date', [author, startPermlink, '', 100]);
   }
 
   /** The user's own post or comment with this permlink, or null when there is none. */
