@@ -1,3 +1,4 @@
+import { parseCommentData } from '../helpers/comment-leaks';
 import { removeObsidianComments, stripObsidianComments } from '../helpers/utils';
 
 const strip = removeObsidianComments;
@@ -155,5 +156,72 @@ describe('lines indented with spaces and a tab', () => {
     'text\n\n\t%% code %%\n',
   ])('keeps %j', note => {
     expect(strip(note)).toBe(note);
+  });
+});
+
+// What Obsidian hides was checked in 1.16.2.
+describe('a %% where Obsidian starts a new comment', () => {
+  const HIDDEN = 'hidden in Obsidian';
+
+  it.each([
+    'Some text.\n \t%% private\nmore\n%%\n',
+    'Some text.\n    %% private\n%%\n',
+    '# Title\n\t%% private\n%%\n',
+    'Some text.\n    %% private\n%% more %%\n',
+    'Some text.\n    %% private\n- %%\n',
+    '> %% private\n\n- %%\n',
+    '> %% private\n- %% more\n',
+    'Some text.\n    %% private\n- [ ] %%\n',
+    'Some text.\n    %% private\n    %% more %%\n',
+    'Some text.\n    %% private\nmore %% more %%\n',
+    '> %% private\n\t- item\n> %%\n> ',
+    '> %% private\n%%\n',
+    '> %% private\n\n%%\n',
+    '> %% private\n%%\n\n',
+    '> %% private\nmore\n\n> %%\n',
+    '> %% private\n# Title\n> %%\n',
+    '> %% private\n- item\n> %%\n',
+    '> %% private\n---\n> %%\n',
+    '> %% private\n %% more\n',
+    '> > %% private\n> %%\n> ',
+    '- item\n  %% private\n%%\n',
+    '- item\n\n  %% private\n\n%%\n',
+    '- item\n  %% private\n- %%\n',
+    '- item\n\t%% private\n%%\n',
+    '1. item\n   %% private\n  %%\n',
+    '- item\n  - item\n    %% private\n  %%\n',
+    '> - item\n>   %% private\n> %%\n> ',
+  ])('hides everything after %j', note => {
+    for (const text of [note, note.replace(/\n/g, '\r\n')]) {
+      const result = stripObsidianComments(`${text}${HIDDEN}\n%% x %%\nlast`);
+      expect(result.content).not.toMatch(/private|more|hidden|last/);
+      expect(result.unclosed).toBe(true);
+    }
+  });
+
+  it.each([
+    '> %% private\nlazy\n> %%\n> shown',
+    '> %% private\n>\n> %%\nshown',
+    '> %% private\n    %%\nshown',
+    '> %% private\nlazy %% shown',
+    '> > %% private\n> lazy\n> > %%\nshown',
+    '- item\n  %% private\nlazy\n  %%\nshown',
+    '- item\n  %% private\n\n  more\n\n  %%\nshown',
+    '- item\n    %% private\n  %%\nshown',
+    '- item\n  - item\n    %% private\n    %%\nshown',
+    '  %% private\n\nmore\n%%\nshown',
+    'Some text.\n   %% private\n\nmore\n%%\nshown',
+    'Some text.\n    %% private\n    %%\nshown',
+    'Some text.\n    %% private %%\nshown',
+  ])('ends the comment in %j', note => {
+    const result = stripObsidianComments(note);
+    expect(result.content).toContain('shown');
+    expect(result.content).not.toContain('private');
+    expect(result.unclosed).toBe(false);
+  });
+
+  it('keeps the fields of the left out text', () => {
+    const note = '> %% private\n%%\nmood:: SECRET\n\n%% diet:: SECRET %%\n';
+    expect([...parseCommentData('n', note).fields]).toEqual(['mood', 'diet']);
   });
 });
