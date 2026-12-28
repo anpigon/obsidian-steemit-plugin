@@ -6,6 +6,7 @@ import {
   steemitPostUrl,
   removeObsidianComments,
   stripFrontmatter,
+  publishesCodeComment,
 } from '../helpers/utils';
 import { findEmbeds } from '../helpers/images';
 
@@ -121,16 +122,42 @@ describe('stripFrontmatter with indented first lines', () => {
   });
 
   it.each([
+    '    ![[a.png]] %% secret %%\ntext',
     '    %% secret %%\ntext',
-    '    %%\nsecret\n%%\ntext',
     '\ttext %% secret %% more',
     '    > %% secret %%',
-    '    ```\n```\n%% secret\n\n    %%',
-  ])('does not publish a comment that was removed before: %j', note => {
-    const before = removeObsidianComments(note.trimStart());
+    '    code %% secret\n\ntext',
+    '    code\n    %% secret\ntext',
+    '    %% a %% %% secret %%\ntext',
+    '\uFEFF\r\n    %% secret %%\r\ntext',
+  ])('keeps code with a %%%% comment as code, and says so: %j', note => {
+    const body = stripFrontmatter(note);
 
-    expect(removeObsidianComments(stripFrontmatter(note))).toBe(before);
-    expect(before).not.toContain('secret');
+    expect(body).toBe(note.replace(/^\uFEFF\r\n/, ''));
+    expect(removeObsidianComments(body)).toContain('secret');
+    expect(publishesCodeComment(note)).toBe(true);
+  });
+
+  it.each([
+    ' %% secret %%\ntext',
+    '   %% secret %%\ntext',
+    ' \ttext %% secret %%',
+    '  \ttext %% secret %%',
+    '   \ttext %% secret %%',
+  ])('removes a comment after an indent that is not code: %j', note => {
+    expect(removeObsidianComments(stripFrontmatter(note))).not.toContain('secret');
+    expect(publishesCodeComment(note)).toBe(false);
+  });
+
+  it.each([
+    'text %% secret %%',
+    '    code\n\n%% secret %%',
+    '    code\ntext',
+    '---\ntitle: a\n---\n    %% secret %%',
+    '---\ntitle: a\n---\n\n    %% secret %%\ntext',
+    '    %% secret %%',
+  ])('does not say so where nothing changes: %j', note => {
+    expect(publishesCodeComment(note)).toBe(false);
   });
 
   it.each([

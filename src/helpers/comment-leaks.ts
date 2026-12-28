@@ -1,5 +1,5 @@
 import type { Vault } from 'obsidian';
-import { stripFrontmatter, stripObsidianComments } from './utils';
+import { publishesCodeComment, stripFrontmatter, stripObsidianComments } from './utils';
 
 // Dataview also indexes the fields, tags and links written inside %% comments, and its results do
 // not say so. The names found in comments are therefore looked up in each query and its result.
@@ -56,7 +56,9 @@ export function parseCommentData(note: string, content: string): CommentData {
   const data: CommentData = { note, fields: new Set(), tags: new Set(), links: new Set() };
   if (!content.includes('%%')) return data;
 
-  for (const text of stripObsidianComments(stripFrontmatter(content)).hidden) {
+  // A comment in code at the start of a note is still read as hidden, so that it is warned about.
+  const body = publishesCodeComment(content) ? content.trimStart() : stripFrontmatter(content);
+  for (const text of stripObsidianComments(body).hidden) {
     if (text.includes('::')) {
       const names = matchAll(text, /[[(]([^[\]()]*?)::/g);
       // A field that takes the whole line can start with list markers or other markdown.
