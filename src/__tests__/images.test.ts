@@ -228,6 +228,8 @@ describe('rare shapes of code next to a quote', () => {
   const code: [string, string][] = [
     ['after code that leaves a quoted footnote', '>[^1]:\n    |\n> \t'],
     ['after code that leaves a footnote in two quotes', '>>[^1]:\n    d\n>>     '],
+    ['after an empty quote on the line of a list marker', '>- >\n>>     '],
+    ['after an empty quote on a list marker outside a quote', '- >\n>     '],
   ];
 
   it.each(code)('finds a link and an image in code %s', (_case, before) => {

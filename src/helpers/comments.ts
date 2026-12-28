@@ -211,6 +211,7 @@ export const CODE = '\0';
 export const ESCAPED = '\x01';
 
 const LIST_PREFIX = /^[ \t]*(?:[-*+]|\d+[.)])(?:[ \t]{1,4}(?=\S)|)/;
+const EMPTY_QUOTE_ITEM = /^[ \t]*(?:[-*+]|\d+[.)])[ \t]+>\s*$/;
 const HEADING = /^ {0,3}#{1,6}\s/;
 // Unlike `QUOTE_PREFIX`, this leaves a tab after a quote mark, where Obsidian counts it as indent.
 const QUOTE_MARKS = /^(?: {0,3}> ?)*/;
@@ -366,7 +367,9 @@ export function maskCode(content: string) {
         listIndents.length = Math.min(listIndents.length, quoteDepth + 1);
         openQuote = quoteDepth;
       }
-      codeCanFollow = !rest.trim() || HEADING.test(rest);
+      // An empty quote has no paragraph to go on with, after a list marker too.
+      const text = rest.replace(EMPTY_QUOTE_ITEM, '');
+      codeCanFollow = !text.trim() || HEADING.test(text);
       blankDepth = rest.trim() ? Infinity : quoteDepth;
 
       let paragraph: string | undefined;
