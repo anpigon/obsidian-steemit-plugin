@@ -127,7 +127,7 @@ interface TextLine {
  */
 function walkLines(
   lines: string[],
-  onCode: (line: string) => void,
+  onCode: (line: string, indented?: boolean) => void,
   onText: (line: string, index: number, inList: boolean) => TextLine,
   allowUnclosed = false,
 ) {
@@ -162,7 +162,7 @@ function walkLines(
       INDENTED.test(line) &&
       (afterBlank || inIndentedCode)
     ) {
-      onCode(line);
+      onCode(line, true);
       inIndentedCode = true;
     } else {
       const result = onText(line, index, inList);
@@ -271,9 +271,11 @@ export function maskCode(content: string) {
 
   walkLines(
     lines,
-    line => {
+    (line, indented) => {
       mask += fill(line, CODE);
-      if (LIST_ITEM.test(line)) listIndents[0] = columns(LIST_PREFIX.exec(line)?.[0] ?? '');
+      // Indented code that starts like a list item is not one.
+      if (!(indented && hasQuote) && LIST_ITEM.test(line))
+        listIndents[0] = columns(LIST_PREFIX.exec(line)?.[0] ?? '');
       codeCanFollow = true;
       blankDepth = line.trim() ? Infinity : 0;
       const { quoteDepth, rest } = splitQuote(line);
@@ -320,10 +322,8 @@ export function maskCode(content: string) {
           // A list ends at a line, or at a quote mark, that is indented less than its text.
           const outer = marks.split('>');
           for (let depth = blankDepth; depth < quoteDepth; depth++) {
-            listIndents[depth] = Math.min(
-              listIndents[depth] ?? 0,
-              indentOf(outer[depth].slice(depth ? 1 : 0)),
-            );
+            const mark = indentOf(outer[depth].slice(depth ? 1 : 0));
+            if (mark < (listIndents[depth] ?? 0)) listIndents[depth] = 0;
           }
         }
         // A heading or a rule ends a list unless it is indented into it, even after text.
@@ -346,7 +346,7 @@ export function maskCode(content: string) {
           // A footnote has no marker, and its text is indented by four.
           listIndents[takenIn ? openQuote : quoteDepth] = prefix ? columns(prefix) : 4;
         } else if (
-          (quoteDepth && endsList) ||
+          (hasQuote && endsList) ||
           (codeCanFollow && (blankDepth === Infinity || blankDepth <= quoteDepth))
         ) {
           listIndents[quoteDepth] = Math.min(listIndents[quoteDepth] ?? 0, indent);

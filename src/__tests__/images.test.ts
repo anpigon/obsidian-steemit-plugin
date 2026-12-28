@@ -230,6 +230,9 @@ describe('rare shapes of code next to a quote', () => {
     ['after code that leaves a footnote in two quotes', '>>[^1]:\n    d\n>>     '],
     ['after an empty quote on the line of a list marker', '>- >\n>>     '],
     ['after an empty quote on a list marker outside a quote', '- >\n>     '],
+    ['after a heading that ends a list outside a quote', '-\n>\n#\n\t'],
+    ['after a quote mark that is left of the text of a list', '[^1]:\n\n >#\n\t'],
+    ['after indented code that starts with a marker', '    -\n>a\n>\n    [^1]:\n    '],
   ];
   const text: [string, string][] = [
     ['in a footnote that an empty quote takes in', '>\n[^1]:\n>\t'],
