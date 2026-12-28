@@ -260,6 +260,8 @@ export function maskCode(content: string) {
   let spanLeft = 0;
   /** The indent of the text of a list, for each depth of quotes. A list outside a quote has none in it. */
   const listIndents = [0];
+  /** The column after the marker of the last list item, for each depth of quotes. */
+  const markerEnds = [0];
   /** The depth of the quote that a line without its marks can still belong to. */
   let openQuote = 0;
   // Whether indented code can start or go on here.
@@ -308,8 +310,12 @@ export function maskCode(content: string) {
             : 0;
         // A note without quotes is left to the rules above.
         const spacedTab = hasQuote && !listIndent && SPACED_TAB.test(rest);
+        // In a quote, a list does not take in a line indented by four after a blank line, if the
+        // line is not right of its marker.
+        const leftOfList =
+          !!quoteDepth && blankDepth <= quoteDepth && indent === 4 && markerEnds[quoteDepth] >= 4;
         // The comments above miss this code on purpose: code is where a comment would be published.
-        if (afterBreak && indent >= listIndent + 4 && !spacedTab) {
+        if (afterBreak && (indent >= listIndent + 4 || leftOfList) && !spacedTab) {
           mask += fill(line, CODE);
           codeCanFollow = true;
           blankDepth = Infinity;
@@ -343,6 +349,7 @@ export function maskCode(content: string) {
         const takenIn = quoteDepth < openQuote && rest.trimStart().startsWith('[^');
         if (listItem) {
           const prefix = LIST_PREFIX.exec(rest)?.[0];
+          markerEnds[quoteDepth] = columns(prefix?.trimEnd() ?? '');
           // A footnote has no marker, and its text is indented by four.
           listIndents[takenIn ? openQuote : quoteDepth] = prefix ? columns(prefix) : 4;
         } else if (

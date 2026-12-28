@@ -233,10 +233,13 @@ describe('rare shapes of code next to a quote', () => {
     ['after a heading that ends a list outside a quote', '-\n>\n#\n\t'],
     ['after a quote mark that is left of the text of a list', '[^1]:\n\n >#\n\t'],
     ['after indented code that starts with a marker', '    -\n>a\n>\n    [^1]:\n    '],
+    ['after a blank line under a quoted list with an indented marker', '>    - \n>\n>     '],
+    ['after a blank line under such a list with text', '>    - x\n>\n>     '],
   ];
   const text: [string, string][] = [
     ['in a footnote that an empty quote takes in', '>\n[^1]:\n>\t'],
     ['in a footnote that a quote takes in, after an empty line in it', '>\n[^1]:\n>\n>     '],
+    ['under a quoted list with a marker at the margin', '>- x\n>\n>     '],
   ];
 
   it.each(code)('finds a link and an image in code %s', (_case, before) => {
