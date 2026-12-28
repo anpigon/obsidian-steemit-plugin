@@ -2,6 +2,24 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [0.9.2](https://github.com/anpigon/obsidian-steemit-plugin/compare/0.9.1...0.9.2) (2026-12-29)
+
+
+### Bug Fixes
+
+* a `%%` comment on a line indented with one to three spaces and a tab is no longer published ([#81](https://github.com/anpigon/obsidian-steemit-plugin/pull/81))
+* text that Obsidian hides after some `%%` comments over several lines is no longer published ([#85](https://github.com/anpigon/obsidian-steemit-plugin/pull/85)). This happened when a comment opened in a quote or list ended outside it, or seemed to open on an indented line directly below a paragraph. The rest of the note is now left out, with a notice.
+* a `dataview` example inside indented code stays as written ([#82](https://github.com/anpigon/obsidian-steemit-plugin/pull/82)). Before, it was run as a query. Images in indented code after a query result are no longer uploaded.
+* indented code with a `%%` comment at the start of a note stays code ([#77](https://github.com/anpigon/obsidian-steemit-plugin/pull/77)). The publish window warns that the comment will be public.
+* a note with only a `%%` comment and a line break is refused with "Content is empty." ([#82](https://github.com/anpigon/obsidian-steemit-plugin/pull/82))
+
+### Known limits
+
+* when a comment is not closed in the quote or list where it opened, text after it that Obsidian shows can be left out as well. Look at the preview when the notice about an unclosed comment appears.
+* hidden text can still be published when a quote directly below a list item opens a `%%` comment and a line with a space and a tab closes it
+* a `dataview` query in a quote is not run and shows a notice ([#84](https://github.com/anpigon/obsidian-steemit-plugin/issues/84))
+* for some lines that mix quotes, lists and indentation, Obsidian shows code but the plugin does not recognise it. Double brackets there are still converted, and an embedded image can be uploaded.
+
 ## [0.9.1](https://github.com/anpigon/obsidian-steemit-plugin/compare/0.9.0...0.9.1) (2026-12-28)
 
 
