@@ -12,6 +12,7 @@ import {
 } from 'obsidian';
 import { ImageUrls } from '../helpers/image-upload';
 import { publicKeyOf } from '../helpers/key-store';
+import { Publisher } from '../helpers/publisher';
 import { takePost } from '../helpers/render-post';
 import { CommentOperation, parsePrivateKey, SignedTransaction } from '../helpers/steem-crypto';
 import SteemitPlugin from '../main';
@@ -334,6 +335,47 @@ describe('the publish window', () => {
     await t.press();
     expect(requestUrl).not.toHaveBeenCalled();
     expect(bodyOf(t.posts[0])).toBe('![[a.png|cat]] name');
+  });
+});
+
+describe('a note without properties that starts with indented code', () => {
+  it.each(['    ', '\t', '\n\n    '])('publishes it as code, after %j', async indent => {
+    const code = indent.replace(/\n/g, '') + '[[missing|name]] ![[a.png]] ![x](a.png)';
+    const t = await setup(`${indent}[[missing|name]] ![[a.png]] ![x](a.png)\n\n![[b.png]]`, {
+      'a.png': 'A',
+      'b.png': 'B',
+    });
+    await t.open();
+    expect(t.items()).toEqual(['b.png']);
+    expect((await t.preview()).source.startsWith(`${code}\n`)).toBe(true);
+    await t.press();
+    expect(t.contents()).toEqual(['B']);
+    expect(bodyOf(t.posts[0])).toBe(`${code}\n\n![](https://host/B)`);
+  });
+
+  it('still finds an image on a first line without an indent', async () => {
+    const t = await setup('\n\n![[a.png]]', { 'a.png': 'A' });
+    await t.publish();
+    expect(bodyOf(t.posts[0])).toBe('![](https://host/A)');
+  });
+
+  it.each(['    ', '\t', '\n\n    ', '  %% secret %%', '    %% secret %%'])(
+    'is empty when there is nothing to publish: %j',
+    async body => {
+      const t = await setup(body);
+      const note = { basename: 'note', path: 'note.md' } as TFile;
+
+      expect((await new Publisher(t.plugin).generate(note)).body).toBe('');
+      await t.open();
+      expect(mockNotice).toHaveBeenCalledWith(expect.stringContaining('Content is empty.'));
+      expect(t.posts).toEqual([]);
+    },
+  );
+
+  it('still leaves out a comment in the indented first line', async () => {
+    const t = await setup('    %% secret %%\ntext');
+    await t.publish();
+    expect(t.posts[0].body).not.toContain('secret');
   });
 });
 

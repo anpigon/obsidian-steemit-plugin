@@ -12,8 +12,22 @@ export function makeDefaultPermlink() {
     .toLowerCase();
 }
 
+/** Removes the properties and the blank space at the start, but not the indent of the first line. */
 export function stripFrontmatter(content: string) {
-  return content.trimStart().replace(frontmatterRegex, '');
+  const text = content.trimStart();
+  const properties = frontmatterRegex.exec(text);
+  if (properties) return text.slice(properties[0].length);
+
+  // The indent can make the line code, which must not be read as text.
+  const lead = content.slice(0, content.length - text.length);
+  const indent = /(?:^|[\r\n\uFEFF])([ \t]+)$/.exec(lead)?.[1];
+  if (!indent) return text;
+  const visible = removeObsidianComments(text);
+  // A note with nothing to publish has to stay empty.
+  if (!visible.trim()) return text;
+  // Code keeps its %% comments. Where that would publish one, the indent is removed as before.
+  const isSame = removeObsidianComments(indent + text) === indent + visible;
+  return isSame ? indent + text : text;
 }
 
 export function removeObsidianComments(content: string) {

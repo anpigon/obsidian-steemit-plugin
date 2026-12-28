@@ -7,6 +7,7 @@ import {
   removeObsidianComments,
   stripFrontmatter,
 } from '../helpers/utils';
+import { findEmbeds } from '../helpers/images';
 
 describe('applyPostFrontMatter', () => {
   it('sets category, title, permlink and tags from the post', () => {
@@ -94,6 +95,62 @@ describe('stripFrontmatter', () => {
 
   it('leaves content without frontmatter unchanged', () => {
     expect(stripFrontmatter('Hello\nWorld')).toBe('Hello\nWorld');
+  });
+});
+
+describe('stripFrontmatter with indented first lines', () => {
+  it.each([
+    ['    [[a]] ![[b.png]]', '    [[a]] ![[b.png]]'],
+    ['\t[[a]]\nnext', '\t[[a]]\nnext'],
+    ['\n\n    [[a]]', '    [[a]]'],
+    [' \r\n\t\r\n  \t[[a]]', '  \t[[a]]'],
+    ['\uFEFF    [[a]]', '    [[a]]'],
+    ['\n  text', '  text'],
+    ['\uFEFF\n\u00a0\ntext', 'text'],
+    ['\u00a0    text', 'text'],
+  ])('keeps only the indent of the first line with text: %j', (note, body) => {
+    expect(stripFrontmatter(note)).toBe(body);
+  });
+
+  it.each([
+    '---\ntitle: a\n---\nBody',
+    '\n\n  ---\ntitle: a\n---\nBody',
+    '\uFEFF\t---\r\ntitle: a\r\n---\r\nBody',
+  ])('still removes the properties: %j', note => {
+    expect(stripFrontmatter(note)).toBe('Body');
+  });
+
+  it.each([
+    '    %% secret %%\ntext',
+    '    %%\nsecret\n%%\ntext',
+    '\ttext %% secret %% more',
+    '    > %% secret %%',
+    '    ```\n```\n%% secret\n\n    %%',
+  ])('does not publish a comment that was removed before: %j', note => {
+    const before = removeObsidianComments(note.trimStart());
+
+    expect(removeObsidianComments(stripFrontmatter(note))).toBe(before);
+    expect(before).not.toContain('secret');
+  });
+
+  it.each([
+    '    ',
+    '\t',
+    '  \t ',
+    '\n\n    ',
+    '\r\n \r\n\t',
+    '\uFEFF  ',
+    '  %% secret %%',
+    '    %% secret %%',
+    '\t%%\nsecret\n%%',
+    '   %% never closed',
+  ])('leaves nothing of a note with nothing to publish: %j', note => {
+    expect(removeObsidianComments(stripFrontmatter(note))).toBe('');
+  });
+
+  it('finds no image in an indented first line', () => {
+    expect(findEmbeds(stripFrontmatter('    ![[a.png]] ![b](b.png)'))).toEqual([]);
+    expect(findEmbeds(stripFrontmatter('\n![[a.png]]'))).toHaveLength(1);
   });
 });
 
