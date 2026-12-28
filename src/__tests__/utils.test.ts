@@ -133,6 +133,21 @@ describe('stripFrontmatter with indented first lines', () => {
     expect(before).not.toContain('secret');
   });
 
+  it.each([
+    '    ',
+    '\t',
+    '  \t ',
+    '\n\n    ',
+    '\r\n \r\n\t',
+    '\uFEFF  ',
+    '  %% secret %%',
+    '    %% secret %%',
+    '\t%%\nsecret\n%%',
+    '   %% never closed',
+  ])('leaves nothing of a note with nothing to publish: %j', note => {
+    expect(removeObsidianComments(stripFrontmatter(note))).toBe('');
+  });
+
   it('finds no image in an indented first line', () => {
     expect(findEmbeds(stripFrontmatter('    ![[a.png]] ![b](b.png)'))).toEqual([]);
     expect(findEmbeds(stripFrontmatter('\n![[a.png]]'))).toHaveLength(1);
