@@ -1,7 +1,12 @@
 import { FrontMatterCache, Notice, TFile, getLinkpath } from 'obsidian';
 import type SteemitPlugin from '../main';
 import { accountOf } from './note-account';
-import { makeDefaultPermlink, stripFrontmatter, stripObsidianComments } from './utils';
+import {
+  makeDefaultPermlink,
+  publishesCodeComment,
+  stripFrontmatter,
+  stripObsidianComments,
+} from './utils';
 import { stripValueComments } from './dataview';
 import { CODE, maskCode } from './comments';
 import { type RenderedQuery, findCommentLeaks, readCommentData } from './comment-leaks';
@@ -64,6 +69,9 @@ export class Publisher {
     const frontMatter = this.getFrontMatter(file);
 
     let body = await this.plugin.app.vault.read(file);
+    this.warnings = publishesCodeComment(body)
+      ? ['A %% comment inside code at the start of the note will be public.']
+      : [];
     body = stripFrontmatter(body);
     const { content, unclosed } = stripObsidianComments(body);
     if (unclosed) {
@@ -122,6 +130,7 @@ export class Publisher {
     if (rendered.length) {
       const { notes, unreadable } = await readCommentData(this.plugin.app.vault);
       this.warnings = [
+        ...this.warnings,
         ...findCommentLeaks(rendered, notes),
         ...unreadable.map(name => `"${name}" could not be checked for private text.`),
       ];

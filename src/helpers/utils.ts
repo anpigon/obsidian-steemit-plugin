@@ -21,13 +21,22 @@ export function stripFrontmatter(content: string) {
   // The indent can make the line code, which must not be read as text.
   const lead = content.slice(0, content.length - text.length);
   const indent = /(?:^|[\r\n\uFEFF])([ \t]+)$/.exec(lead)?.[1];
-  if (!indent) return text;
-  const visible = removeObsidianComments(text);
   // A note with nothing to publish has to stay empty.
-  if (!visible.trim()) return text;
-  // Code keeps its %% comments. Where that would publish one, the indent is removed as before.
-  const isSame = removeObsidianComments(indent + text) === indent + visible;
-  return isSame ? indent + text : text;
+  if (!indent || !removeObsidianComments(text).trim()) return text;
+  // Obsidian shows code after four spaces or a tab, not after fewer spaces and a tab. An indent that
+  // is not code must not keep a comment from being removed.
+  return !/^(?: {4}|\t)/.test(indent) && keepsComment(indent, text) ? text : indent + text;
+}
+
+const keepsComment = (indent: string, text: string) =>
+  removeObsidianComments(indent + text) !== indent + removeObsidianComments(text);
+
+/** Whether the code at the start of a note keeps a %% comment that would be removed from text. */
+export function publishesCodeComment(content: string) {
+  const text = content.trimStart();
+  if (frontmatterRegex.test(text)) return false;
+  const body = stripFrontmatter(content);
+  return body !== text && keepsComment(body.slice(0, body.length - text.length), text);
 }
 
 export function removeObsidianComments(content: string) {

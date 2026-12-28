@@ -145,6 +145,19 @@ describe('Publisher.warnings', () => {
     expect(Object.keys(post).sort()).toEqual(['body', 'category', 'permlink', 'tags', 'title']);
   });
 
+  it('adds the query warnings to the one for code at the start', async () => {
+    const { warnings } = await publish('    %% x %%\n\n```dataview\nLIST mood\n```');
+    expect(warnings).toEqual([
+      'A %% comment inside code at the start of the note will be public.',
+      ...message('"mood"'),
+      '"broken" could not be checked for private text.',
+    ]);
+  });
+
+  it('still reads a comment in code at the start of a note as hidden', () => {
+    expect([...parseCommentData('n', '    %% mood:: SECRET %%\ntext').fields]).toEqual(['mood']);
+  });
+
   it('does not read other notes for a post without a query', async () => {
     const { warnings } = await publish('mood');
     expect(warnings).toEqual([]);

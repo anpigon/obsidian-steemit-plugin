@@ -372,10 +372,48 @@ describe('a note without properties that starts with indented code', () => {
     },
   );
 
-  it('still leaves out a comment in the indented first line', async () => {
+  const warning = 'A %% comment inside code at the start of the note will be public.';
+
+  it('keeps code with a %% comment, and warns without its text', async () => {
+    const code = '    ![[a.png]] [[missing|name]] %% secret %%';
+    const t = await setup(`${code}\ntext`, { 'a.png': 'A' });
+    await t.open();
+    expect(t.items()).toEqual([warning]);
+    expect(t.button()).toBe('Publish anyway');
+    const { source, text } = await t.preview();
+    expect(source.startsWith(`${code}\ntext`)).toBe(true);
+    expect(text).toContain(warning);
+    await t.press();
+    expect(t.contents()).toEqual([]);
+    expect(bodyOf(t.posts[0]).startsWith(`${code}\ntext`)).toBe(true);
+  });
+
+  it('says nothing about a comment that is left out', async () => {
+    const t = await setup('    code\n\ntext %% secret %%');
+    await t.open();
+    expect(t.items()).toEqual([]);
+    await t.press();
+    expect(bodyOf(t.posts[0])).not.toContain('secret');
+  });
+
+  it('keeps an unclosed comment in the code, without saying that the rest is left out', async () => {
+    const t = await setup('    code %% secret\n\ntext');
+    await t.open();
+    expect(t.items()).toEqual([warning]);
+    expect(mockNotice).not.toHaveBeenCalledWith(expect.stringContaining('never closed'));
+    await t.press();
+    expect(bodyOf(t.posts[0]).startsWith('    code %% secret\n\ntext')).toBe(true);
+  });
+
+  it('forgets the warning when the note changes', async () => {
     const t = await setup('    %% secret %%\ntext');
-    await t.publish();
-    expect(t.posts[0].body).not.toContain('secret');
+    const note = { basename: 'note', path: 'note.md' } as TFile;
+    const publisher = new Publisher(t.plugin);
+    await publisher.generate(note);
+    expect(publisher.warnings).toEqual([warning]);
+    t.setBody('text');
+    await publisher.generate(note);
+    expect(publisher.warnings).toEqual([]);
   });
 });
 
