@@ -339,10 +339,12 @@ export function maskCode(content: string) {
         if (endsList || HTML.test(rest) || breaksIn) {
           listIndents.length = Math.min(listIndents.length, quoteDepth + 1);
         }
+        // A quote takes in a footnote definition without its mark.
+        const takenIn = quoteDepth < openQuote && rest.trimStart().startsWith('[^');
         if (listItem) {
           const prefix = LIST_PREFIX.exec(rest)?.[0];
           // A footnote has no marker, and its text is indented by four.
-          listIndents[quoteDepth] = prefix ? columns(prefix) : 4;
+          listIndents[takenIn ? openQuote : quoteDepth] = prefix ? columns(prefix) : 4;
         } else if (
           (quoteDepth && endsList) ||
           (codeCanFollow && (blankDepth === Infinity || blankDepth <= quoteDepth))
@@ -350,11 +352,12 @@ export function maskCode(content: string) {
           listIndents[quoteDepth] = Math.min(listIndents[quoteDepth] ?? 0, indent);
         }
         if (
-          quoteDepth > openQuote ||
-          listItem ||
-          endsList ||
-          HTML.test(rest) ||
-          DEFINITION.test(rest)
+          !takenIn &&
+          (quoteDepth > openQuote ||
+            listItem ||
+            endsList ||
+            HTML.test(rest) ||
+            DEFINITION.test(rest))
         ) {
           openQuote = quoteDepth;
         }

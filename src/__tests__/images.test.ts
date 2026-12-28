@@ -231,9 +231,18 @@ describe('rare shapes of code next to a quote', () => {
     ['after an empty quote on the line of a list marker', '>- >\n>>     '],
     ['after an empty quote on a list marker outside a quote', '- >\n>     '],
   ];
+  const text: [string, string][] = [
+    ['in a footnote that an empty quote takes in', '>\n[^1]:\n>\t'],
+    ['in a footnote that a quote takes in, after an empty line in it', '>\n[^1]:\n>\n>     '],
+  ];
 
   it.each(code)('finds a link and an image in code %s', (_case, before) => {
     expect(isCode(before)).toBe(true);
     expect(found(`${before}![[photo.png]]`)).toEqual([]);
+  });
+
+  it.each(text)('keeps a link and an image as text %s', (_case, before) => {
+    expect(isCode(before)).toBe(false);
+    expect(found(`${before}![[photo.png]]`)).toEqual([['photo.png', '']]);
   });
 });
