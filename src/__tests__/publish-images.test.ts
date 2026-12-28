@@ -359,18 +359,39 @@ describe('a note without properties that starts with indented code', () => {
     expect(bodyOf(t.posts[0])).toBe('![](https://host/A)');
   });
 
-  it.each(['    ', '\t', '\n\n    ', '  %% secret %%', '    %% secret %%'])(
+  it.each([
+    '    ',
+    '\t',
+    '\n\n    ',
+    '  %% secret %%',
+    '    %% secret %%',
+    '%% secret %%\n',
+    '%% secret %%\r\n',
+    '%% secret %%\n\n  \n',
+    '%%\nsecret\n%%\n',
+    '%% one %% %% two %%\n',
+    '---\na: 1\n---\n%% secret %%\n',
+    '\n\n',
+    ' \n',
+  ])(
     'is empty when there is nothing to publish: %j',
     async body => {
       const t = await setup(body);
       const note = { basename: 'note', path: 'note.md' } as TFile;
 
-      expect((await new Publisher(t.plugin).generate(note)).body).toBe('');
+      expect((await new Publisher(t.plugin).generate(note)).body.trim()).toBe('');
       await t.open();
       expect(mockNotice).toHaveBeenCalledWith(expect.stringContaining('Content is empty.'));
       expect(t.posts).toEqual([]);
     },
   );
+
+  it('publishes the blank space around the text as it is', async () => {
+    const t = await setup('\n  text  \n\n%% secret %%\n');
+    await t.open();
+    await t.press();
+    expect(bodyOf(t.posts[0]).startsWith('  text  \n\n\n')).toBe(true);
+  });
 
   const warning = 'A %% comment inside code at the start of the note will be public.';
 
