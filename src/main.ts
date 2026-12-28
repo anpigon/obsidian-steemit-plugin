@@ -373,7 +373,7 @@ export default class SteemitPlugin extends Plugin {
       }
 
       const post = await publisher.generate(file);
-      if (!post.body) {
+      if (!post.body.trim()) {
         throw new Error('Content is empty.');
       }
 

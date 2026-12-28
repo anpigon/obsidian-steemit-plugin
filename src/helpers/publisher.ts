@@ -8,7 +8,7 @@ import {
   stripObsidianComments,
 } from './utils';
 import { stripValueComments } from './dataview';
-import { CODE, maskCode } from './comments';
+import { CODE, maskCode, maskIndentedCode } from './comments';
 import { type RenderedQuery, findCommentLeaks, readCommentData } from './comment-leaks';
 import { readImage } from './image-upload';
 import {
@@ -77,10 +77,14 @@ export class Publisher {
     if (unclosed) {
       new Notice('A %% comment is never closed, so everything after it is left out of the post.');
     }
-    body = content;
-    body = await this.renderDataViews(body, file);
-    this.images = await this.findImages(body, file);
-    body = await this.renderLinksToFullPath(body, file);
+    const rendered = await this.renderDataViews(content, file);
+    body = rendered.text;
+    // A query result before indented code can make it read as text, but it stays code.
+    const mask = Array.from(maskCode(body).split(''), (char, index) =>
+      rendered.indented[index] === CODE ? CODE : char,
+    ).join('');
+    this.images = await this.findImages(body, file, mask);
+    body = await this.renderLinksToFullPath(body, file, mask);
 
     const text = (key: string) => {
       const value = frontMatter?.[key] as string | number | string[] | null | undefined;
@@ -100,24 +104,38 @@ export class Publisher {
     return this.plugin.app.metadataCache.getFileCache(file)?.frontmatter;
   }
 
+  /**
+   * Runs the queries, except those in indented code. `indented` is what `maskIndentedCode` gives for
+   * the note with its paragraphs, moved along with its text.
+   */
   async renderDataViews(text: string, file: TFile) {
     const dataViewRegex = /```dataview(.+?)```/gms;
-    const matches = text.matchAll(dataViewRegex);
-    if (!matches) return text;
+    const code = maskIndentedCode(text);
+    const kept = maskIndentedCode(text, true);
 
     const rendered: RenderedQuery[] = [];
-    let result = text.toString();
-    for (const queryBlock of matches) {
+    let result = '';
+    let indented = '';
+    let position = 0;
+    let match: RegExpExecArray | null;
+    while ((match = dataViewRegex.exec(text))) {
+      const [block, query] = match;
+      const { index } = match;
+      // The example can end at the opening fence of a real query, which is looked for again.
+      if (code[index] === CODE) {
+        dataViewRegex.lastIndex = index + 1;
+        continue;
+      }
       try {
-        const block = queryBlock[0];
-        const query = queryBlock[1];
         // Another language, such as `dataviewjs`.
         if (/^\S/.test(query)) continue;
         const dataview = (window as DataviewWindow).DataviewAPI;
         if (dataview) {
           const markdown = await queryMarkdown(dataview, query, file.path);
           const { content } = stripObsidianComments(markdown);
-          result = result.replace(block, () => content);
+          result += text.slice(position, index) + content;
+          indented += kept.slice(position, index) + ' '.repeat(content.length);
+          position = index + block.length;
           rendered.push({ query, markdown: content });
         }
       } catch (err) {
@@ -135,22 +153,23 @@ export class Publisher {
         ...unreadable.map(name => `"${name}" could not be checked for private text.`),
       ];
     }
-    return result;
+    return {
+      text: result + text.slice(position),
+      indented: indented + kept.slice(position),
+    };
   }
 
   /** Also finds the images that a Dataview query shows. Nothing is uploaded here. */
-  private async findImages(text: string, file: TFile): Promise<PostImages> {
+  private async findImages(text: string, file: TFile, mask: string): Promise<PostImages> {
     const { vault, metadataCache } = this.plugin.app;
     const parts: BodyPart[] = [];
     const listed = new Map<string, ListedImage>();
     const skipped = new Map<string, string>();
-    // Of the whole text, because a part alone does not show whether it is inside code.
-    const mask = maskCode(text);
     let position = 0;
     const textUntil = (end?: number) =>
       this.renderLinksToFullPath(text.slice(position, end), file, mask.slice(position, end));
 
-    for (const { start, end, path, alt } of findEmbeds(text)) {
+    for (const { start, end, path, alt } of findEmbeds(text, mask)) {
       const target = metadataCache.getFirstLinkpathDest(getLinkpath(path), file.path);
       const extension = target ? target.extension.toLowerCase() : extensionOf(path);
       if (!isImage(extension)) continue;

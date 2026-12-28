@@ -8,6 +8,8 @@ interface Fence {
   quoteDepth: number;
   /** Whether a less indented line ends it as well. */
   contained: boolean;
+  /** Set by `scanCode` for a fence that is only a line of indented code. */
+  example?: boolean;
 }
 
 const QUOTE_PREFIX = /^(?: {0,3}>[ \t]?)*/;
@@ -129,16 +131,27 @@ interface TextLine {
   stop?: boolean;
 }
 
+/** What `walkLines` knows about a line of code. */
+interface CodeLine {
+  /** The line is code because of its indent. */
+  indented?: boolean;
+  /** The index of an indented line that is a paragraph in Obsidian. */
+  paragraph?: number;
+  /** The fence that the line is in. */
+  fence?: Fence;
+  /** Given for the line that opens the fence: whether it is in a list. */
+  inList?: boolean;
+}
+
 /**
  * Goes through the lines of a note and tells code blocks apart from text. A fence that is indented
  * and never closed is text, unless `allowUnclosed` is set.
  *
- * Some lines that are taken for code here are a paragraph in Obsidian. `onCode` gets the index of
- * such a line as `paragraph`.
+ * Some lines that are taken for code here are a paragraph in Obsidian, which `onCode` is told.
  */
 function walkLines(
   lines: string[],
-  onCode: (line: string, indented?: boolean, paragraph?: number) => TextLine | void,
+  onCode: (line: string, details: CodeLine) => TextLine | void,
   onText: (line: string, index: number, inList: boolean) => TextLine,
   allowUnclosed = false,
 ) {
@@ -162,10 +175,10 @@ function walkLines(
     }
 
     if (fence) {
-      onCode(line);
+      onCode(line, { fence });
       if (closesFence(line, fence)) fence = null;
     } else if (!startsOpen && (fence = openFence(lines, index, inList, allowUnclosed))) {
-      onCode(line);
+      onCode(line, { fence, inList });
       inIndentedCode = false;
       if (LIST_ITEM.test(line)) inList = true;
     } else if (
@@ -176,7 +189,7 @@ function walkLines(
       (afterBlank || inIndentedCode)
     ) {
       inParagraph = SPACES_TAB.test(line) || (inParagraph && !afterBlank);
-      const result = onCode(line, true, inParagraph ? index : undefined);
+      const result = onCode(line, { indented: true, paragraph: inParagraph ? index : undefined });
       open = result?.open ?? false;
       if (result?.stop) return;
       inIndentedCode = true;
@@ -218,7 +231,7 @@ export function stripObsidianComments(content: string, asCode = false) {
 
   walkLines(
     lines,
-    (line, _indented, paragraph) => {
+    (line, { paragraph }) => {
       if (paragraph === undefined || asCode) {
         result += line;
         return;
@@ -295,9 +308,33 @@ function paragraphFrom(lines: string[], index: number) {
  * Comments are not treated in a special way: remove them first.
  */
 export function maskCode(content: string) {
+  return scanCode(content).mask;
+}
+
+/**
+ * The same text, with `CODE` only in the lines of indented code, which can look like anything,
+ * such as a fence. Positions stay the same. With `withParagraphs`, also in the indented lines that
+ * `maskCode` takes for code although they are a paragraph in Obsidian.
+ */
+export function maskIndentedCode(content: string, withParagraphs = false) {
+  const { indented, paragraphs } = scanCode(content);
+  if (!withParagraphs) return indented;
+  return Array.from(indented.split(''), (char, i) => (paragraphs[i] === CODE ? CODE : char)).join(
+    '',
+  );
+}
+
+function scanCode(content: string) {
   const lines = splitLines(content);
   const hasQuote = lines.some(line => splitQuote(line).quoteDepth);
   let mask = '';
+  let indented = '';
+  let paragraphs = '';
+  // Such a paragraph is left as code from a quote mark on. Obsidian shows the lines after it as
+  // code, and a fence that is matched from the line of the mark can take in the next query.
+  let quoted = false;
+  /** The fence that the last line of code was in. */
+  let lastFence: Fence | undefined;
   /** How many characters of the next line belong to a code span of this one. */
   let spanLeft = 0;
   /** The indent of the text of a list, for each depth of quotes. A list outside a quote has none in it. */
@@ -313,12 +350,49 @@ export function maskCode(content: string) {
 
   const fill = (text: string, char: string) => text.replace(/[^\r\n]/g, char);
 
+  /** Whether a line with text, which no code span has reached, is indented code. */
+  const startsIndentedCode = (line: string, inList: boolean) => {
+    const marks = QUOTE_MARKS.exec(line)?.[0] ?? '';
+    const quoteDepth = marks.split('>').length - 1;
+    const rest = line.slice(marks.length);
+    const indent = indentOf(rest);
+    // A line with fewer quote marks goes on with the text of the quote, but indented code ends it.
+    const leavesQuote = quoteDepth < openQuote && !rest.trimStart().startsWith('>');
+    const afterBreak = codeCanFollow || quoteDepth > openQuote || leavesQuote;
+    const listIndent = quoteDepth ? (listIndents[quoteDepth] ?? 0) : inList ? listIndents[0] : 0;
+    // A note without quotes is left to the rules above.
+    const spacedTab = hasQuote && !listIndent && SPACED_TAB.test(rest);
+    // In a quote, a list does not take in a line indented by four after a blank line, if the
+    // line is not right of its marker.
+    const leftOfList =
+      !!quoteDepth && blankDepth <= quoteDepth && indent === 4 && markerEnds[quoteDepth] >= 4;
+    return afterBreak && (indent >= listIndent + 4 || leftOfList) && !spacedTab;
+  };
+
   walkLines(
     lines,
-    (line, indented) => {
+    (line, { indented: isIndented, paragraph, fence, inList = false }) => {
+      quoted = paragraph !== undefined && (quoted || /^[ \t]*>/.test(line));
+      const isParagraph = paragraph !== undefined && !quoted;
+      let isExample = !!isIndented && !isParagraph;
+      if (fence && fence !== lastFence) {
+        // Also without quotes, Obsidian runs a query after spaces and a tab.
+        const rest = line.slice(QUOTE_MARKS.exec(line)?.[0].length);
+        fence.example = !SPACED_TAB.test(rest) && startsIndentedCode(line, inList);
+        isExample = fence.example;
+      } else if (fence?.example && line.trim()) {
+        // The indented code can end before what looks like its fence does.
+        fence.example = indentOf(line.slice(QUOTE_MARKS.exec(line)?.[0].length)) >= 4;
+        isExample = fence.example;
+      } else if (fence) {
+        isExample = !!fence.example;
+      }
+      lastFence = fence;
       mask += fill(line, CODE);
+      indented += isExample ? fill(line, CODE) : line;
+      paragraphs += isParagraph ? fill(line, CODE) : line;
       // Indented code that starts like a list item is not one.
-      if (!(indented && hasQuote) && LIST_ITEM.test(line))
+      if (!(isIndented && hasQuote) && LIST_ITEM.test(line))
         listIndents[0] = columns(LIST_PREFIX.exec(line)?.[0] ?? '');
       codeCanFollow = true;
       blankDepth = line.trim() ? Infinity : 0;
@@ -336,28 +410,18 @@ export function maskCode(content: string) {
       let position = Math.min(spanLeft, line.length);
       spanLeft -= position;
       mask += fill(line.slice(0, position), CODE);
+      indented += line.slice(0, position);
+      paragraphs += line.slice(0, position);
 
       const marks = QUOTE_MARKS.exec(line)?.[0] ?? '';
       const quoteDepth = marks.split('>').length - 1;
       const rest = line.slice(marks.length);
       if (position === 0 && rest.trim()) {
         const indent = indentOf(rest);
-        // A line with fewer quote marks goes on with the text of the quote, but indented code ends it.
-        const leavesQuote = quoteDepth < openQuote && !rest.trimStart().startsWith('>');
-        const afterBreak = codeCanFollow || quoteDepth > openQuote || leavesQuote;
-        const listIndent = quoteDepth
-          ? (listIndents[quoteDepth] ?? 0)
-          : inList
-            ? listIndents[0]
-            : 0;
-        // A note without quotes is left to the rules above.
-        const spacedTab = hasQuote && !listIndent && SPACED_TAB.test(rest);
-        // In a quote, a list does not take in a line indented by four after a blank line, if the
-        // line is not right of its marker.
-        const leftOfList =
-          !!quoteDepth && blankDepth <= quoteDepth && indent === 4 && markerEnds[quoteDepth] >= 4;
         // The comments above miss this code on purpose: code is where a comment would be published.
-        if (afterBreak && (indent >= listIndent + 4 || leftOfList) && !spacedTab) {
+        if (startsIndentedCode(line, inList)) {
+          indented += fill(line, CODE);
+          paragraphs += line.slice(position);
           mask += fill(line, CODE);
           codeCanFollow = true;
           blankDepth = Infinity;
@@ -424,6 +488,8 @@ export function maskCode(content: string) {
       codeCanFollow = !text.trim() || HEADING.test(text);
       blankDepth = rest.trim() ? Infinity : quoteDepth;
 
+      indented += line.slice(position);
+      paragraphs += line.slice(position);
       let paragraph: string | undefined;
       while (position < line.length) {
         const char = line[position];
@@ -452,5 +518,5 @@ export function maskCode(content: string) {
     true,
   );
 
-  return mask;
+  return { mask, indented, paragraphs };
 }

@@ -359,18 +359,39 @@ describe('a note without properties that starts with indented code', () => {
     expect(bodyOf(t.posts[0])).toBe('![](https://host/A)');
   });
 
-  it.each(['    ', '\t', '\n\n    ', '  %% secret %%', '    %% secret %%'])(
+  it.each([
+    '    ',
+    '\t',
+    '\n\n    ',
+    '  %% secret %%',
+    '    %% secret %%',
+    '%% secret %%\n',
+    '%% secret %%\r\n',
+    '%% secret %%\n\n  \n',
+    '%%\nsecret\n%%\n',
+    '%% one %% %% two %%\n',
+    '---\na: 1\n---\n%% secret %%\n',
+    '\n\n',
+    ' \n',
+  ])(
     'is empty when there is nothing to publish: %j',
     async body => {
       const t = await setup(body);
       const note = { basename: 'note', path: 'note.md' } as TFile;
 
-      expect((await new Publisher(t.plugin).generate(note)).body).toBe('');
+      expect((await new Publisher(t.plugin).generate(note)).body.trim()).toBe('');
       await t.open();
       expect(mockNotice).toHaveBeenCalledWith(expect.stringContaining('Content is empty.'));
       expect(t.posts).toEqual([]);
     },
   );
+
+  it('publishes the blank space around the text as it is', async () => {
+    const t = await setup('\n  text  \n\n%% secret %%\n');
+    await t.open();
+    await t.press();
+    expect(bodyOf(t.posts[0]).startsWith('  text  \n\n\n')).toBe(true);
+  });
 
   const warning = 'A %% comment inside code at the start of the note will be public.';
 
@@ -951,5 +972,137 @@ describe('the preview', () => {
     await t.press();
     expect(t.posts[0].body).toBe(source);
     expect(t.uploads).toEqual([]);
+  });
+});
+
+describe('a dataview block inside indented code', () => {
+  const dataviewWindow = window as unknown as { DataviewAPI?: object };
+  const tryQuery = vi.fn(async () => ({ type: 'list', values: [] }));
+  let markdown = '';
+  beforeEach(() => {
+    markdown = '- result';
+    tryQuery.mockClear();
+    dataviewWindow.DataviewAPI = { tryQuery, markdownList: () => markdown };
+  });
+  afterEach(() => delete dataviewWindow.DataviewAPI);
+
+  const fence = '```';
+  const query = `${fence}dataview\nLIST\n${fence}`;
+  const indent = (text: string, by = '    ') => text.replace(/^/gm, by);
+  const example = indent(`${query}\n![[a.png]] [[missing|name]]`);
+  const open = async (body: string) => {
+    const t = await setup(body, { 'a.png': 'A' });
+    const publisher = new Publisher(t.plugin);
+    const post = await publisher.generate({ basename: 'note', path: 'note.md' } as TFile);
+    return { post, publisher };
+  };
+
+  it.each([
+    ['after text', `text\n\n${example}`],
+    ['at the start of the note', example],
+    ['with properties', `---\na: 1\n---\n${example}`],
+    ['with tabs', `text\n\n${indent(`${query}\n![[a.png]]`, '\t')}`],
+    ['with CRLF', `text\n\n${example}`.replace(/\n/g, '\r\n')],
+    ['in a quote', `> text\n>\n${indent(`${query}\n![[a.png]]`, '>     ')}`],
+    ['that is never closed', `text\n\n${indent(`${fence}dataview\nLIST\n![[a.png]]`)}`],
+    ['twice in a row', `${indent(query)}\n${example}`],
+  ])('stays as written %s', async (_case, note) => {
+    const { post, publisher } = await open(note);
+    expect(post.body).toBe(note.replace(/^---[^]*?---\n/, ''));
+    expect(tryQuery).not.toHaveBeenCalled();
+    expect(publisher.images.listed).toEqual([]);
+    expect(publisher.warnings).toEqual([]);
+    expect(mockNotice).not.toHaveBeenCalled();
+  });
+
+  it('runs only the real query of two equal blocks', async () => {
+    const before = `text\n\n${indent(query)}\n\n`;
+    const { post } = await open(`${before}${query}\n`);
+    expect(post.body).toBe(`${before}- result\n`);
+    expect(tryQuery).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs a real query that follows an example that is never closed', async () => {
+    const before = `text\n\n${indent(`${fence}dataview\nLIST`)}\n\ntext\n\n`;
+    const { post } = await open(`${before}${query}\n`);
+    expect(post.body).toBe(`${before}- result\n`);
+    expect(tryQuery).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['a list, then a blank line', '- item', '\n\n'],
+    ['a table, with no blank line', '| a |\n| - |\n| b |', '\n'],
+    ['text, with no blank line', 'shown', '\n'],
+    ['a list, with no blank line', '- item', '\n'],
+  ])('stays code when the query before it shows %s', async (_case, result, gap) => {
+    markdown = result;
+    const rest = `${example}\n\n    ![[a.png]]`;
+    const { post, publisher } = await open(`${query}${gap}${rest}`);
+    expect(post.body).toBe(`${result}${gap}${rest}`);
+    expect(tryQuery).toHaveBeenCalledTimes(1);
+    expect(publisher.images.listed).toEqual([]);
+  });
+
+  it.each([
+    ['a list, then a blank line', '- item', '\n\n'],
+    ['a list, with no blank line', '- item', '\n'],
+    ['a table, with no blank line', '| a |\n| - |\n| b |', '\n'],
+    ['text, with no blank line', 'shown', '\n'],
+  ])(
+    'keeps indented code without an example when the query shows %s',
+    async (_case, result, gap) => {
+      markdown = result;
+      const code = indent('![[a.png]] [[missing|name]]');
+      const { post, publisher } = await open(`${query}${gap}${code}\n\n[[missing|after]]`);
+      expect(post.body).toBe(`${result}${gap}${code}\n\nafter`);
+      expect(publisher.images.listed).toEqual([]);
+    },
+  );
+
+  const inline = `${fence}dataview LIST${fence}`;
+
+  it.each([
+    ['a line after spaces and a tab', 'text\n\n  \t'],
+    ['the line that follows it', 'text\n\n  \ta\n    '],
+    ['spaces and a tab after indented code', 'text\n\n    a\n  \t'],
+  ])('runs a query in %s, which is a paragraph', async (_case, before) => {
+    const { post } = await open(`${before}${inline}`);
+    expect(post.body).toBe(`${before}- result`);
+  });
+
+  it('does not run a query in code that follows a quote mark after spaces and a tab', async () => {
+    const note = `text\n\n  \t> q\n    ${inline}`;
+    const { post } = await open(note);
+    expect(post.body).toBe(note);
+    expect(tryQuery).not.toHaveBeenCalled();
+  });
+
+  it('runs the query after a fence in a quote after spaces and a tab', async () => {
+    const before = `text\n\n  \t> ${fence}dataviewjs\nx\n\n`;
+    const { post } = await open(`${before}${query}`);
+    expect(post.body).toBe(`${before}- result`);
+  });
+
+  it('does not collect an image after spaces and a tab that follows a list result', async () => {
+    const rest = '\n\n  \t![[a.png]] [[missing|name]]';
+    const { post, publisher } = await open(`${query}${rest}`);
+    expect(post.body).toBe(`- result${rest}`);
+    expect(publisher.images.listed).toEqual([]);
+  });
+
+  it('collects the images of a query result and after it', async () => {
+    markdown = '- ![[a.png]] [[missing|shown]]';
+    const { post, publisher } = await open(`${query}\n\n![[a.png]]\n\n    code`);
+    expect(post.body).toBe('- ![[a.png]] shown\n\n![[a.png]]\n\n    code');
+    expect(publisher.images.parts.filter(part => typeof part !== 'string')).toHaveLength(2);
+  });
+
+  it.each([
+    ['in a list', `- item\n\n${indent(query)}`, '- item\n\n    - result'],
+    ['after a paragraph line', `text\n${indent(query)}`, 'text\n    - result'],
+    ['by spaces and a tab', `text\n\n${indent(query, '  \t')}`, 'text\n\n  \t- result'],
+  ])('is still run when it is indented %s', async (_case, note, expected) => {
+    const { post } = await open(note);
+    expect(post.body).toBe(expected);
   });
 });
