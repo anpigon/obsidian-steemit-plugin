@@ -25,11 +25,13 @@ export function stripFrontmatter(content: string) {
   if (!indent || !removeObsidianComments(text).trim()) return text;
   // Obsidian shows code after four spaces or a tab, not after fewer spaces and a tab. An indent that
   // is not code must not keep a comment from being removed.
-  return !/^(?: {4}|\t)/.test(indent) && keepsComment(indent, text) ? text : indent + text;
+  return !/^(?: {4}|\t)/.test(indent) && keepsComment(indent, text, true) ? text : indent + text;
 }
 
-const keepsComment = (indent: string, text: string) =>
-  removeObsidianComments(indent + text) !== indent + removeObsidianComments(text);
+function keepsComment(indent: string, text: string, asCode = false) {
+  const strip = (content: string) => stripObsidianComments(content, asCode).content;
+  return strip(indent + text) !== indent + strip(text);
+}
 
 /** Whether the code at the start of a note keeps a %% comment that would be removed from text. */
 export function publishesCodeComment(content: string) {

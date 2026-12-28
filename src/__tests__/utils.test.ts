@@ -149,6 +149,13 @@ describe('stripFrontmatter with indented first lines', () => {
     expect(publishesCodeComment(note)).toBe(false);
   });
 
+  it.each([' \t%% secret %%\ntext', '  \ttext %% secret %%'])(
+    'does not publish the indent of spaces and a tab before a comment: %j',
+    note => {
+      expect(stripFrontmatter(note)).toBe(note.trimStart());
+    },
+  );
+
   it.each([
     'text %% secret %%',
     '    code\n\n%% secret %%',

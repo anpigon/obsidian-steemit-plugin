@@ -15,6 +15,10 @@ const FENCE_OPEN = /^([ \t]*)((?:[-*+]|\d+[.)])[ \t]+)?(`{3,}(?=[^`]*$)|~{3,})/;
 const FENCE_CLOSE = /^([ \t]*)(`{3,}|~{3,})\s*$/;
 const LIST_ITEM = /^[ \t]*(?:(?:[-*+]|\d+[.)])(?:\s|$)|\[\^[^\]]+\]:)/;
 const INDENTED = /^(?: {4}| {0,3}\t)/;
+// Obsidian takes a line indented with one to three spaces and a tab for a paragraph, not for code.
+const SPACES_TAB = /^ {1,3}\t/;
+// Unlike other paragraphs, a list or a quote that starts there can have a comment on several lines.
+const LIST_OR_QUOTE = new RegExp(`${LIST_ITEM.source}|^[ \\t]*>`);
 
 function splitQuote(line: string) {
   const prefix = QUOTE_PREFIX.exec(line)?.[0] ?? '';
@@ -69,8 +73,9 @@ function findCodeSpanEnd(line: string, from: number, length: number) {
 }
 
 // A comment that starts a line can close on a later line. One that starts after other text
-// has to close on the same line, or the rest of the note is hidden.
-function scanLine(line: string, inComment: boolean) {
+// has to close on the same line, or the rest of the note is hidden. With `keepUnclosed`, a %% that
+// does not close on the same line is text.
+function scanLine(line: string, inComment: boolean, keepUnclosed = false) {
   let text = '';
   const hidden: string[] = [];
   let position = 0;
@@ -83,7 +88,10 @@ function scanLine(line: string, inComment: boolean) {
       if (end < 0) break;
       position = end + 2;
       inComment = false;
-    } else if (line.startsWith('%%', position)) {
+    } else if (
+      line.startsWith('%%', position) &&
+      !(keepUnclosed && line.indexOf('%%', position + 2) < 0)
+    ) {
       if (/^[\s>]*$/.test(line.slice(0, position))) {
         position += 2;
         inComment = true;
@@ -124,10 +132,13 @@ interface TextLine {
 /**
  * Goes through the lines of a note and tells code blocks apart from text. A fence that is indented
  * and never closed is text, unless `allowUnclosed` is set.
+ *
+ * Some lines that are taken for code here are a paragraph in Obsidian. `onCode` gets the index of
+ * such a line as `paragraph`.
  */
 function walkLines(
   lines: string[],
-  onCode: (line: string, indented?: boolean) => void,
+  onCode: (line: string, indented?: boolean, paragraph?: number) => TextLine | void,
   onText: (line: string, index: number, inList: boolean) => TextLine,
   allowUnclosed = false,
 ) {
@@ -135,6 +146,8 @@ function walkLines(
   let fence: Fence | null = null;
   let inList = false;
   let inIndentedCode = false;
+  // Whether the indented code has turned out to be a paragraph.
+  let inParagraph = false;
   let afterBlank = true;
 
   for (const [index, line] of lines.entries()) {
@@ -162,7 +175,10 @@ function walkLines(
       INDENTED.test(line) &&
       (afterBlank || inIndentedCode)
     ) {
-      onCode(line, true);
+      inParagraph = SPACES_TAB.test(line) || (inParagraph && !afterBlank);
+      const result = onCode(line, true, inParagraph ? index : undefined);
+      open = result?.open ?? false;
+      if (result?.stop) return;
       inIndentedCode = true;
     } else {
       const result = onText(line, index, inList);
@@ -182,23 +198,49 @@ function walkLines(
 
 const splitLines = (content: string) => content.split(/(?<=\n)/);
 
-/** Removes the comments. `hidden` has the text of the comments, split by line. */
-export function stripObsidianComments(content: string) {
+/**
+ * Removes the comments. `hidden` has the text of the comments, split by line. With `asCode`, a line
+ * that only looks like code is left as it is.
+ */
+export function stripObsidianComments(content: string, asCode = false) {
   const lines = splitLines(content);
   let result = '';
   const hidden: string[] = [];
   let unclosed = false;
 
+  const hideAfter = (index: number) => {
+    for (const rest of lines.slice(index + 1)) hidden.push(rest);
+  };
+  const add = (scanned: ReturnType<typeof scanLine>) => {
+    result += scanned.text;
+    hidden.push(...scanned.hidden);
+  };
+
   walkLines(
     lines,
-    line => (result += line),
+    (line, _indented, paragraph) => {
+      if (paragraph === undefined || asCode) {
+        result += line;
+        return;
+      }
+      const block = LIST_OR_QUOTE.test(line);
+      const scanned = scanLine(line, false, !block);
+      add(scanned);
+      // The code after this line is not scanned for the end of a comment, so all of it is hidden.
+      unclosed = scanned.inComment || scanned.hideRest;
+      if (unclosed) {
+        hideAfter(paragraph);
+        // The comments in those lines are listed on their own as well, so that their fields are read.
+        for (const rest of lines.slice(paragraph + 1)) {
+          hidden.push(...scanLine(rest, false, true).hidden);
+        }
+      }
+      return { open: false, stop: unclosed };
+    },
     (line, index) => {
       const scanned = scanLine(line, unclosed);
-      result += scanned.text;
-      hidden.push(...scanned.hidden);
-      if (scanned.hideRest) {
-        for (const rest of lines.slice(index + 1)) hidden.push(rest);
-      }
+      add(scanned);
+      if (scanned.hideRest) hideAfter(index);
       unclosed = scanned.inComment || scanned.hideRest;
       return { open: scanned.inComment, stop: scanned.hideRest };
     },

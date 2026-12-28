@@ -121,3 +121,39 @@ describe('text that only looks like code', () => {
     expect(strip('a\n%%\n```\nsecret\n```\n%%\nb')).toBe('a\n\nb');
   });
 });
+
+// Obsidian does not take a line indented with one to three spaces and a tab for code.
+describe('lines indented with spaces and a tab', () => {
+  it.each([
+    ['text\n\n \t%% secret %%\n', 'text\n\n \t\n'],
+    ['text\n\n  \t%% secret %%\n', 'text\n\n  \t\n'],
+    ['text\r\n\r\n   \t%% secret %%\r\n', 'text\r\n\r\n   \t\r\n'],
+    ['text\n\n \tword %% secret %% end\n', 'text\n\n \tword  end\n'],
+    ['text\n\n    code\n \t%% secret %%\n    more\n', 'text\n\n    code\n \t\n    more\n'],
+    ['text\n\n\tcode\n\tmore\n \t%% secret %%\n', 'text\n\n\tcode\n\tmore\n \t\n'],
+    // The lines after it belong to the same paragraph.
+    ['text\n\n \t%% secret %%\n    %% secret %%\n', 'text\n\n \t\n    \n'],
+    ['text\n\n    code\n \tword\n\t%% secret %%\n', 'text\n\n    code\n \tword\n\t\n'],
+    // Obsidian shows a comment that is not closed here, but what follows it can be hidden.
+    ['text\n\n \t%% a\n    %% secret %%\n', 'text\n\n \t%% a\n    \n'],
+    ['text\n\n \t%% secret %% shown %% b\nc\n', 'text\n\n \t shown %% b\nc\n'],
+    ['text\n\n \t%% a\nb\n%%\nsecret\n', 'text\n\n \t%% a\nb\n'],
+    // A list or a quote can start in such a line, and its comment hides what follows.
+    ['text\n\n \t- %% secret\nsecret\n%%\nsecret\n', 'text\n\n \t- '],
+    ['text\n\n \t> %% secret %%\n', 'text\n\n \t> \n'],
+    ['text\n\n \t> %% secret\n> secret\n%%\nsecret\n', 'text\n\n \t> '],
+  ])('removes the comments of %j', (note, expected) => {
+    expect(strip(note)).toBe(expected);
+  });
+
+  it.each([
+    'text\n\n \t%% shown\nmore\n\nlast\n',
+    'text\n\n \t`%% code %%`\n',
+    'text\n\n \ttext\n\n    %% code %%\n',
+    'text\n\n \t%% a\n\n\t%% code %%\n',
+    'text\n\n    %% code %%\n',
+    'text\n\n\t%% code %%\n',
+  ])('keeps %j', note => {
+    expect(strip(note)).toBe(note);
+  });
+});
