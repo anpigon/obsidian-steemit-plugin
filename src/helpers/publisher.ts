@@ -57,31 +57,6 @@ async function queryMarkdown(dataview: DataviewApi, query: string, originFile: s
   }
 }
 
-/**
- * `CODE` in the indented code that has a dataview example, spaces elsewhere. `indented` is what
- * `maskIndentedCode` gives for the text. Blank lines do not end the code.
- */
-function maskExampleCode(text: string, indented: string) {
-  let result = '';
-  let start = 0;
-  let end = 0;
-  const endCode = () => {
-    const code = text.slice(start, end);
-    result += code.includes('```dataview') ? CODE.repeat(code.length) : ' '.repeat(code.length);
-  };
-  for (const line of indented.split(/(?<=\n)/)) {
-    const next = end + line.length;
-    if (!line.includes(CODE) && !/^[\s>]*$/.test(line)) {
-      endCode();
-      result += ' '.repeat(line.length);
-      start = next;
-    }
-    end = next;
-  }
-  endCode();
-  return result;
-}
-
 export class Publisher {
   /** What the user should know before publishing. Kept apart from the post, which is sent to Steem. */
   warnings: string[] = [];
@@ -104,9 +79,9 @@ export class Publisher {
     }
     const rendered = await this.renderDataViews(content, file);
     body = rendered.text;
-    // A query result before an example can make its code read as text, but it stays code.
+    // A query result before indented code can make it read as text, but it stays code.
     const mask = Array.from(maskCode(body).split(''), (char, index) =>
-      rendered.examples[index] === CODE ? CODE : char,
+      rendered.indented[index] === CODE ? CODE : char,
     ).join('');
     this.images = await this.findImages(body, file, mask);
     body = await this.renderLinksToFullPath(body, file, mask);
@@ -130,17 +105,16 @@ export class Publisher {
   }
 
   /**
-   * Runs the queries, except those in indented code. `examples` is what `maskExampleCode` gives for
+   * Runs the queries, except those in indented code. `indented` is what `maskIndentedCode` gives for
    * the note, moved along with its text.
    */
   async renderDataViews(text: string, file: TFile) {
     const dataViewRegex = /```dataview(.+?)```/gms;
     const code = maskIndentedCode(text);
-    const examples = maskExampleCode(text, code);
 
     const rendered: RenderedQuery[] = [];
     let result = '';
-    let kept = '';
+    let indented = '';
     let position = 0;
     let match: RegExpExecArray | null;
     while ((match = dataViewRegex.exec(text))) {
@@ -159,7 +133,7 @@ export class Publisher {
           const markdown = await queryMarkdown(dataview, query, file.path);
           const { content } = stripObsidianComments(markdown);
           result += text.slice(position, index) + content;
-          kept += examples.slice(position, index) + ' '.repeat(content.length);
+          indented += code.slice(position, index) + ' '.repeat(content.length);
           position = index + block.length;
           rendered.push({ query, markdown: content });
         }
@@ -180,7 +154,7 @@ export class Publisher {
     }
     return {
       text: result + text.slice(position),
-      examples: kept + examples.slice(position),
+      indented: indented + code.slice(position),
     };
   }
 

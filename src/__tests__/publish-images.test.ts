@@ -1044,6 +1044,29 @@ describe('a dataview block inside indented code', () => {
   });
 
   it.each([
+    ['a list, then a blank line', '- item', '\n\n'],
+    ['a list, with no blank line', '- item', '\n'],
+    ['a table, with no blank line', '| a |\n| - |\n| b |', '\n'],
+    ['text, with no blank line', 'shown', '\n'],
+  ])(
+    'keeps indented code without an example when the query shows %s',
+    async (_case, result, gap) => {
+      markdown = result;
+      const code = indent('![[a.png]] [[missing|name]]');
+      const { post, publisher } = await open(`${query}${gap}${code}\n\n[[missing|after]]`);
+      expect(post.body).toBe(`${result}${gap}${code}\n\nafter`);
+      expect(publisher.images.listed).toEqual([]);
+    },
+  );
+
+  it('collects the images of a query result and after it', async () => {
+    markdown = '- ![[a.png]] [[missing|shown]]';
+    const { post, publisher } = await open(`${query}\n\n![[a.png]]\n\n    code`);
+    expect(post.body).toBe('- ![[a.png]] shown\n\n![[a.png]]\n\n    code');
+    expect(publisher.images.parts.filter(part => typeof part !== 'string')).toHaveLength(2);
+  });
+
+  it.each([
     ['in a list', `- item\n\n${indent(query)}`, '- item\n\n    - result'],
     ['after a paragraph line', `text\n${indent(query)}`, 'text\n    - result'],
     ['by spaces and a tab', `text\n\n${indent(query, '  \t')}`, 'text\n\n  \t- result'],
