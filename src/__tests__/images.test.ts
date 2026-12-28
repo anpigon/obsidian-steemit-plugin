@@ -221,3 +221,34 @@ describe('code in a quote after a quoted list has ended', () => {
     expect(found(`${before}![[photo.png]]`)).toEqual([['photo.png', '']]);
   });
 });
+
+// Each expectation is what Obsidian shows.
+describe('rare shapes of code next to a quote', () => {
+  const isCode = (before: string) => maskCode(`${before}[[N]]`)[before.length] === CODE;
+  const code: [string, string][] = [
+    ['after code that leaves a quoted footnote', '>[^1]:\n    |\n> \t'],
+    ['after code that leaves a footnote in two quotes', '>>[^1]:\n    d\n>>     '],
+    ['after an empty quote on the line of a list marker', '>- >\n>>     '],
+    ['after an empty quote on a list marker outside a quote', '- >\n>     '],
+    ['after a heading that ends a list outside a quote', '-\n>\n#\n\t'],
+    ['after a quote mark that is left of the text of a list', '[^1]:\n\n >#\n\t'],
+    ['after indented code that starts with a marker', '    -\n>a\n>\n    [^1]:\n    '],
+    ['after a blank line under a quoted list with an indented marker', '>    - \n>\n>     '],
+    ['after a blank line under such a list with text', '>    - x\n>\n>     '],
+  ];
+  const text: [string, string][] = [
+    ['in a footnote that an empty quote takes in', '>\n[^1]:\n>\t'],
+    ['in a footnote that a quote takes in, after an empty line in it', '>\n[^1]:\n>\n>     '],
+    ['under a quoted list with a marker at the margin', '>- x\n>\n>     '],
+  ];
+
+  it.each(code)('finds a link and an image in code %s', (_case, before) => {
+    expect(isCode(before)).toBe(true);
+    expect(found(`${before}![[photo.png]]`)).toEqual([]);
+  });
+
+  it.each(text)('keeps a link and an image as text %s', (_case, before) => {
+    expect(isCode(before)).toBe(false);
+    expect(found(`${before}![[photo.png]]`)).toEqual([['photo.png', '']]);
+  });
+});
