@@ -57,10 +57,13 @@ function decodePath(path: string) {
   }
 }
 
-/** Finds the embeds in a text without comments. They can be of any file, and code has none. */
-export function findEmbeds(text: string): ImageEmbed[] {
+/**
+ * Finds the embeds in a text without comments. They can be of any file, and code has none. `mask`
+ * is what `maskCode` gives for the text.
+ */
+export function findEmbeds(text: string, mask = maskCode(text)): ImageEmbed[] {
   const embeds: ImageEmbed[] = [];
-  for (const match of maskCode(text).matchAll(new RegExp(EMBED, 'g'))) {
+  for (const match of mask.matchAll(new RegExp(EMBED, 'g'))) {
     const start = match.index;
     const end = start + match[0].length;
     const { target, alt, destination } = match.groups as Record<string, string | undefined>;

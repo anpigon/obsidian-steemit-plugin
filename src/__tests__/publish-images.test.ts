@@ -953,3 +953,81 @@ describe('the preview', () => {
     expect(t.uploads).toEqual([]);
   });
 });
+
+describe('a dataview block inside indented code', () => {
+  const dataviewWindow = window as unknown as { DataviewAPI?: object };
+  const tryQuery = vi.fn(async () => ({ type: 'list', values: [] }));
+  let markdown = '';
+  beforeEach(() => {
+    markdown = '- result';
+    tryQuery.mockClear();
+    dataviewWindow.DataviewAPI = { tryQuery, markdownList: () => markdown };
+  });
+  afterEach(() => delete dataviewWindow.DataviewAPI);
+
+  const fence = '```';
+  const query = `${fence}dataview\nLIST\n${fence}`;
+  const indent = (text: string, by = '    ') => text.replace(/^/gm, by);
+  const example = indent(`${query}\n![[a.png]] [[missing|name]]`);
+  const open = async (body: string) => {
+    const t = await setup(body, { 'a.png': 'A' });
+    const publisher = new Publisher(t.plugin);
+    const post = await publisher.generate({ basename: 'note', path: 'note.md' } as TFile);
+    return { post, publisher };
+  };
+
+  it.each([
+    ['after text', `text\n\n${example}`],
+    ['at the start of the note', example],
+    ['with properties', `---\na: 1\n---\n${example}`],
+    ['with tabs', `text\n\n${indent(`${query}\n![[a.png]]`, '\t')}`],
+    ['with CRLF', `text\n\n${example}`.replace(/\n/g, '\r\n')],
+    ['in a quote', `> text\n>\n${indent(`${query}\n![[a.png]]`, '>     ')}`],
+    ['that is never closed', `text\n\n${indent(`${fence}dataview\nLIST\n![[a.png]]`)}`],
+    ['twice in a row', `${indent(query)}\n${example}`],
+  ])('stays as written %s', async (_case, note) => {
+    const { post, publisher } = await open(note);
+    expect(post.body).toBe(note.replace(/^---[^]*?---\n/, ''));
+    expect(tryQuery).not.toHaveBeenCalled();
+    expect(publisher.images.listed).toEqual([]);
+    expect(publisher.warnings).toEqual([]);
+    expect(mockNotice).not.toHaveBeenCalled();
+  });
+
+  it('runs only the real query of two equal blocks', async () => {
+    const before = `text\n\n${indent(query)}\n\n`;
+    const { post } = await open(`${before}${query}\n`);
+    expect(post.body).toBe(`${before}- result\n`);
+    expect(tryQuery).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs a real query that follows an example that is never closed', async () => {
+    const before = `text\n\n${indent(`${fence}dataview\nLIST`)}\n\ntext\n\n`;
+    const { post } = await open(`${before}${query}\n`);
+    expect(post.body).toBe(`${before}- result\n`);
+    expect(tryQuery).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['a list, then a blank line', '- item', '\n\n'],
+    ['a table, with no blank line', '| a |\n| - |\n| b |', '\n'],
+    ['text, with no blank line', 'shown', '\n'],
+    ['a list, with no blank line', '- item', '\n'],
+  ])('stays code when the query before it shows %s', async (_case, result, gap) => {
+    markdown = result;
+    const rest = `${example}\n\n    ![[a.png]]`;
+    const { post, publisher } = await open(`${query}${gap}${rest}`);
+    expect(post.body).toBe(`${result}${gap}${rest}`);
+    expect(tryQuery).toHaveBeenCalledTimes(1);
+    expect(publisher.images.listed).toEqual([]);
+  });
+
+  it.each([
+    ['in a list', `- item\n\n${indent(query)}`, '- item\n\n    - result'],
+    ['after a paragraph line', `text\n${indent(query)}`, 'text\n    - result'],
+    ['by spaces and a tab', `text\n\n${indent(query, '  \t')}`, 'text\n\n  \t- result'],
+  ])('is still run when it is indented %s', async (_case, note, expected) => {
+    const { post } = await open(note);
+    expect(post.body).toBe(expected);
+  });
+});
