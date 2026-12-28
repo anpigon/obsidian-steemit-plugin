@@ -337,6 +337,34 @@ describe('the publish window', () => {
   });
 });
 
+describe('a note without properties that starts with indented code', () => {
+  it.each(['    ', '\t', '\n\n    '])('publishes it as code, after %j', async indent => {
+    const code = indent.replace(/\n/g, '') + '[[missing|name]] ![[a.png]] ![x](a.png)';
+    const t = await setup(`${indent}[[missing|name]] ![[a.png]] ![x](a.png)\n\n![[b.png]]`, {
+      'a.png': 'A',
+      'b.png': 'B',
+    });
+    await t.open();
+    expect(t.items()).toEqual(['b.png']);
+    expect((await t.preview()).source.startsWith(`${code}\n`)).toBe(true);
+    await t.press();
+    expect(t.contents()).toEqual(['B']);
+    expect(bodyOf(t.posts[0])).toBe(`${code}\n\n![](https://host/B)`);
+  });
+
+  it('still finds an image on a first line without an indent', async () => {
+    const t = await setup('\n\n![[a.png]]', { 'a.png': 'A' });
+    await t.publish();
+    expect(bodyOf(t.posts[0])).toBe('![](https://host/A)');
+  });
+
+  it('still leaves out a comment in the indented first line', async () => {
+    const t = await setup('    %% secret %%\ntext');
+    await t.publish();
+    expect(t.posts[0].body).not.toContain('secret');
+  });
+});
+
 describe('hidden data', () => {
   it.each(types)('of a %s file is not in the request', async type => {
     // The name does not say what the file is.
