@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [0.9.1](https://github.com/anpigon/obsidian-steemit-plugin/compare/0.9.0...0.9.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* a note without properties that starts with indented code keeps the indent of its first line ([#74](https://github.com/anpigon/obsidian-steemit-plugin/pull/74)). Before, that line was published as normal text, and an image embedded in it could be uploaded.
+* more code in and next to quotes is recognised ([#70](https://github.com/anpigon/obsidian-steemit-plugin/pull/70)), ([#72](https://github.com/anpigon/obsidian-steemit-plugin/pull/72)). Double brackets there are published as written, and images there are not uploaded.
+* the display text of a link keeps everything after the first pipe ([#70](https://github.com/anpigon/obsidian-steemit-plugin/pull/70)). Before, `[[Note|a | b]]` lost the part after the second pipe.
+
+### Known limits
+
+* for some lines that mix quotes, lists and indentation, Obsidian shows code but the plugin does not recognise it. Double brackets there are still converted, and an embedded image can be uploaded. Look at the preview before you publish such a note.
+* when the indented code at the start of a note contains a `%%` comment, its first line is still published as normal text
+
 ## [0.9.0](https://github.com/anpigon/obsidian-steemit-plugin/compare/0.8.0...0.9.0) (2026-12-27)
 
 
