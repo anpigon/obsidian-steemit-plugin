@@ -106,11 +106,12 @@ export class Publisher {
 
   /**
    * Runs the queries, except those in indented code. `indented` is what `maskIndentedCode` gives for
-   * the note, moved along with its text.
+   * the note with its paragraphs, moved along with its text.
    */
   async renderDataViews(text: string, file: TFile) {
     const dataViewRegex = /```dataview(.+?)```/gms;
     const code = maskIndentedCode(text);
+    const kept = maskIndentedCode(text, true);
 
     const rendered: RenderedQuery[] = [];
     let result = '';
@@ -133,7 +134,7 @@ export class Publisher {
           const markdown = await queryMarkdown(dataview, query, file.path);
           const { content } = stripObsidianComments(markdown);
           result += text.slice(position, index) + content;
-          indented += code.slice(position, index) + ' '.repeat(content.length);
+          indented += kept.slice(position, index) + ' '.repeat(content.length);
           position = index + block.length;
           rendered.push({ query, markdown: content });
         }
@@ -154,7 +155,7 @@ export class Publisher {
     }
     return {
       text: result + text.slice(position),
-      indented: indented + code.slice(position),
+      indented: indented + kept.slice(position),
     };
   }
 

@@ -1059,6 +1059,37 @@ describe('a dataview block inside indented code', () => {
     },
   );
 
+  const inline = `${fence}dataview LIST${fence}`;
+
+  it.each([
+    ['a line after spaces and a tab', 'text\n\n  \t'],
+    ['the line that follows it', 'text\n\n  \ta\n    '],
+    ['spaces and a tab after indented code', 'text\n\n    a\n  \t'],
+  ])('runs a query in %s, which is a paragraph', async (_case, before) => {
+    const { post } = await open(`${before}${inline}`);
+    expect(post.body).toBe(`${before}- result`);
+  });
+
+  it('does not run a query in code that follows a quote mark after spaces and a tab', async () => {
+    const note = `text\n\n  \t> q\n    ${inline}`;
+    const { post } = await open(note);
+    expect(post.body).toBe(note);
+    expect(tryQuery).not.toHaveBeenCalled();
+  });
+
+  it('runs the query after a fence in a quote after spaces and a tab', async () => {
+    const before = `text\n\n  \t> ${fence}dataviewjs\nx\n\n`;
+    const { post } = await open(`${before}${query}`);
+    expect(post.body).toBe(`${before}- result`);
+  });
+
+  it('does not collect an image after spaces and a tab that follows a list result', async () => {
+    const rest = '\n\n  \t![[a.png]] [[missing|name]]';
+    const { post, publisher } = await open(`${query}${rest}`);
+    expect(post.body).toBe(`- result${rest}`);
+    expect(publisher.images.listed).toEqual([]);
+  });
+
   it('collects the images of a query result and after it', async () => {
     markdown = '- ![[a.png]] [[missing|shown]]';
     const { post, publisher } = await open(`${query}\n\n![[a.png]]\n\n    code`);
