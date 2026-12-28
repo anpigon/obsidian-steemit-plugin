@@ -164,3 +164,11 @@ describe('Publisher.warnings', () => {
     expect(getMarkdownFiles).not.toHaveBeenCalled();
   });
 });
+
+it('reads a comment in a line indented with spaces and a tab', () => {
+  expect(fields('text\n\n \t%% mood:: low %%')).toEqual(['mood']);
+});
+
+it('still reads the comments that follow such a list', () => {
+  expect(fields('text\n\n \t- %%\n1. %% mood:: low %%')).toContain('mood');
+});
