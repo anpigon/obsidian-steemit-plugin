@@ -22,14 +22,14 @@ export function stripFrontmatter(content: string) {
   const lead = content.slice(0, content.length - text.length);
   const indent = /(?:^|[\r\n\uFEFF])([ \t]+)$/.exec(lead)?.[1];
   // A note with nothing to publish has to stay empty.
-  if (!indent || !removeObsidianComments(text).trim()) return text;
+  if (!indent || !stripObsidianComments(text).paired.trim()) return text;
   // Obsidian shows code after four spaces or a tab, not after fewer spaces and a tab. An indent that
   // is not code must not keep a comment from being removed.
   return !/^(?: {4}|\t)/.test(indent) && keepsComment(indent, text, true) ? text : indent + text;
 }
 
 function keepsComment(indent: string, text: string, asCode = false) {
-  const strip = (content: string) => stripObsidianComments(content, asCode).content;
+  const strip = (content: string) => stripObsidianComments(content, asCode).paired;
   return strip(indent + text) !== indent + strip(text);
 }
 

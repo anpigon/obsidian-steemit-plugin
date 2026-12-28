@@ -22,6 +22,13 @@ const SPACES_TAB = /^ {1,3}\t/;
 // Unlike other paragraphs, a list or a quote that starts there can have a comment on several lines.
 const LIST_OR_QUOTE = new RegExp(`${LIST_ITEM.source}|^[ \\t]*>`);
 
+// A quote or a list item does not take in such a line without its marks or indent.
+const ENDS_BLOCK =
+  /^(?:[ \t]*(?:[-*+]|1[.)])\s| {0,3}(?:%%|#{1,6}(?:\s|$)|([-*_])(?:[ \t]*\1){2,}\s*$))/;
+
+// A %% at the start of a line or of a list item, which can be a task.
+const STARTS_WITH_COMMENT = /^[\s>]*(?:(?:[-*+]|\d+[.)])[ \t]+(?:\[.\][ \t]+)?)?%%/;
+
 function splitQuote(line: string) {
   const prefix = QUOTE_PREFIX.exec(line)?.[0] ?? '';
   return { quoteDepth: prefix.split('>').length - 1, rest: line.slice(prefix.length) };
@@ -220,25 +227,38 @@ export function stripObsidianComments(content: string, asCode = false) {
   let result = '';
   const hidden: string[] = [];
   let unclosed = false;
+  // Where the open comment started. `indent` is what a list asks of its lines. `lazy` is set for an
+  // indented line that only goes on with a paragraph, where Obsidian does not start a comment.
+  let opener = { depth: 0, indent: 0, lazy: false, ended: false };
+  /** The column of the text of the last list item. */
+  let listColumn = 0;
+  let afterBlank = false;
+  // Set where Obsidian can start a new comment with a %% that would close one here. All that follows
+  // is left out, which hides too much if that new comment is closed again, or is none.
+  let cut: number | undefined;
 
   const hideAfter = (index: number) => {
     for (const rest of lines.slice(index + 1)) hidden.push(rest);
   };
-  const add = (scanned: ReturnType<typeof scanLine>) => {
-    result += scanned.text;
+  const add = (line: string, scanned: ReturnType<typeof scanLine>) => {
     hidden.push(...scanned.hidden);
+    // The comments are still listed one by one as well, so that their fields are read.
+    if (cut !== undefined) hidden.push(line);
+    result += scanned.text;
   };
 
   walkLines(
     lines,
     (line, { paragraph }) => {
+      afterBlank = false;
       if (paragraph === undefined || asCode) {
+        if (cut !== undefined) hidden.push(line);
         result += line;
         return;
       }
       const block = LIST_OR_QUOTE.test(line);
       const scanned = scanLine(line, false, !block);
-      add(scanned);
+      add(line, scanned);
       // The code after this line is not scanned for the end of a comment, so all of it is hidden.
       unclosed = scanned.inComment || scanned.hideRest;
       if (unclosed) {
@@ -250,16 +270,53 @@ export function stripObsidianComments(content: string, asCode = false) {
       }
       return { open: false, stop: unclosed };
     },
-    (line, index) => {
+    (line, index, inList) => {
+      const { quoteDepth, rest } = splitQuote(line);
+      const blank = !rest.trim();
+      if (unclosed) {
+        const indent = indentOf(quoteDepth > opener.depth ? line : rest);
+        if (quoteDepth < opener.depth || indent < opener.indent) {
+          opener.ended ||= blank ? quoteDepth < opener.depth : afterBlank || ENDS_BLOCK.test(rest);
+        }
+        const startsNew =
+          (opener.ended && line.includes('%%')) ||
+          (opener.lazy &&
+            // Two on one line are a comment of their own in Obsidian.
+            (line.split('%%').length > 2 ||
+              (indentOf(rest) < 4 && STARTS_WITH_COMMENT.test(line))));
+        if (startsNew) cut ??= result.length;
+      } else if (!blank) {
+        const item = LIST_PREFIX.exec(rest);
+        if (item) listColumn = columns(item[0]);
+        else if (afterBlank && /^\S/.test(rest)) listColumn = 0;
+      }
+
       const scanned = scanLine(line, unclosed);
-      add(scanned);
+      add(line, scanned);
+      if (scanned.inComment && !unclosed) {
+        const indent = indentOf(rest);
+        const listed = inList || listColumn > 0;
+        opener = {
+          depth: quoteDepth,
+          indent: listed ? Math.min(indent, listColumn || indent) : 0,
+          lazy: !listed && indent >= 4,
+          ended: false,
+        };
+      }
+      afterBlank = blank;
       if (scanned.hideRest) hideAfter(index);
       unclosed = scanned.inComment || scanned.hideRest;
       return { open: scanned.inComment, stop: scanned.hideRest };
     },
   );
 
-  return { content: result, hidden, unclosed };
+  return {
+    content: result.slice(0, cut),
+    /** The content if each such %% closed its comment. */
+    paired: result,
+    hidden,
+    unclosed: unclosed || cut !== undefined,
+  };
 }
 
 export const CODE = '\0';
