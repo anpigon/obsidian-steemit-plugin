@@ -221,3 +221,17 @@ describe('code in a quote after a quoted list has ended', () => {
     expect(found(`${before}![[photo.png]]`)).toEqual([['photo.png', '']]);
   });
 });
+
+// Each expectation is what Obsidian shows.
+describe('rare shapes of code next to a quote', () => {
+  const isCode = (before: string) => maskCode(`${before}[[N]]`)[before.length] === CODE;
+  const code: [string, string][] = [
+    ['after code that leaves a quoted footnote', '>[^1]:\n    |\n> \t'],
+    ['after code that leaves a footnote in two quotes', '>>[^1]:\n    d\n>>     '],
+  ];
+
+  it.each(code)('finds a link and an image in code %s', (_case, before) => {
+    expect(isCode(before)).toBe(true);
+    expect(found(`${before}![[photo.png]]`)).toEqual([]);
+  });
+});

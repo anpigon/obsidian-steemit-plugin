@@ -311,6 +311,8 @@ export function maskCode(content: string) {
           codeCanFollow = true;
           blankDepth = Infinity;
           openQuote = quoteDepth;
+          // Code that leaves quotes ends their lists.
+          listIndents.length = Math.min(listIndents.length, quoteDepth + 1);
           return { open: false };
         }
         if (blankDepth < Infinity) {
