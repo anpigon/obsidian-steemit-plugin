@@ -1223,4 +1223,40 @@ describe('a dataview block that is indented or in a quote', () => {
     expect(post.body).toBe(`${before}- a\n- b\n`);
     expect(tryQuery).toHaveBeenCalledTimes(1);
   });
+
+  it.each([
+    ['a language', '```js\n> const x = 1\n> ```'],
+    ['text', '``` text'],
+    ['a longer fence and a language', '````js'],
+  ])('stays as written in a quote when the closing fence has %s after it', async (_case, end) => {
+    const note = `> ${fence}dataview\n> LIST\n> ${end}`;
+    for (const written of [note, note.replace(/\n/g, '\r\n')]) {
+      const { post } = await open(written);
+      expect(post.body).toBe(written);
+    }
+    expect(tryQuery).not.toHaveBeenCalled();
+  });
+
+  it('takes a longer closing fence in a quote as a whole', async () => {
+    const { post } = await open(`> ${fence}dataview\n> LIST\n> ${fence}\`\` \nafter`);
+    expect(post.body).toBe('> - a\n> - b\n>  \nafter');
+  });
+
+  it.each(['\n', '\r\n'])(
+    'reads the links after the code that a skipped block opens, with %j',
+    async end => {
+      const lines = ['text', `    ${fence}dataview`, '    LIST', fence, 'code', fence, ''];
+      const { post } = await open([...lines, '[[missing|shown]]'].join(end));
+      expect(post.body).toBe([...lines, 'shown'].join(end));
+    },
+  );
+
+  it('keeps the places of the code after emoji that follow a skipped block', async () => {
+    const note = [
+      ...['text', `    ${fence}dataview`, '    LIST', fence, 'code', fence, ''],
+      ...['😀'.repeat(20), '', `${fence}dataview`, 'LIST', fence, '    ![[a.png]]'],
+    ].join('\r\n');
+    const { publisher } = await open(note);
+    expect(publisher.images.listed).toEqual([]);
+  });
 });

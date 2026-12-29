@@ -44,6 +44,9 @@ const CONTAINER = /^(?:[ \t]|>|(?:[-*+]|\d+[.)])[ \t])*$/;
 // The end of a block whose closing fence is indented by three at most.
 const SHALLOW_END = /\n(?: {0,3}> ?)* {0,3}```$/;
 
+// What can follow the backticks that end a block in a quote: more of them, and blank space.
+const CLOSING_REST = /^(`*)[ \t\r]*(?=\n|$)/;
+
 const QUOTE_MARK = /^[ \t]*>[ \t]?/;
 
 /**
@@ -163,8 +166,13 @@ export class Publisher {
       const continued = !!container && continuations.has(lineStart) && !block.includes('%%');
       const quoteDepth = container.split('>').length - 1;
       let query: string | undefined = rawQuery;
+      let end = index + block.length;
       if (quoteDepth) {
-        query = fenced.has(lineStart) ? undefined : unquoteQuery(rawQuery, quoteDepth);
+        // A block on one line is inline code, which other text can follow.
+        const rest = rawQuery.includes('\n') ? CLOSING_REST.exec(text.slice(end)) : undefined;
+        end += rest?.[1].length ?? 0;
+        query =
+          rest === null || fenced.has(lineStart) ? undefined : unquoteQuery(rawQuery, quoteDepth);
       }
       // The end of an example or of an unclosed block can be the opening fence of a real query.
       passedOver ||= continued || query === undefined;
@@ -177,7 +185,8 @@ export class Publisher {
           SHALLOW_END.test(block) &&
           /^[ \t\r]*(\n|$)/.test(text.slice(index + block.length))
         ) {
-          const closing = text.lastIndexOf('\n', index + block.length) + 1;
+          // A line feed right after the block is not where its last line starts.
+          const closing = text.lastIndexOf('\n', index + block.length - 1) + 1;
           reopened.push(result.length + closing - position);
         }
         dataViewRegex.lastIndex = index + 1;
@@ -196,7 +205,7 @@ export class Publisher {
           const placed = content.replace(/\n/g, `\n${indent}`);
           result += text.slice(position, index) + placed;
           indented += kept.slice(position, index) + ' '.repeat(placed.length);
-          position = index + block.length;
+          position = end;
           rendered.push({ query, markdown: content });
         }
       } catch (err) {
@@ -220,7 +229,10 @@ export class Publisher {
       const opened = maskCode(output.slice(from));
       indented =
         indented.slice(0, from) +
-        Array.from(opened, (char, i) => (char === CODE ? CODE : indented[from + i])).join('');
+        // By UTF-16 units, as positions are counted. `Array.from` alone would go by characters.
+        Array.from(opened.split(''), (char, i) => (char === CODE ? CODE : indented[from + i])).join(
+          '',
+        );
     }
     return { text: output, indented };
   }
