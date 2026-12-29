@@ -8,7 +8,7 @@ import {
   stripObsidianComments,
 } from './utils';
 import { stripValueComments } from './dataview';
-import { CODE, findContinuationLines, maskCode, maskIndentedCode } from './comments';
+import { CODE, ENDS_BLOCK, findLinesWithoutBlock, maskCode, maskIndentedCode } from './comments';
 import { type RenderedQuery, findCommentLeaks, readCommentData } from './comment-leaks';
 import { readImage } from './image-upload';
 import {
@@ -43,6 +43,30 @@ interface DataviewWindow {
 const CONTAINER = /^(?:[ \t]|>|(?:[-*+]|\d+[.)])[ \t])*$/;
 // The end of a block whose closing fence is indented by three at most.
 const SHALLOW_END = /\n(?: {0,3}> ?)* {0,3}```$/;
+
+const QUOTE_MARK = /^[ \t]*>[ \t]?/;
+
+/**
+ * The query of a block in a quote, without the quote marks. Undefined if the block is not closed
+ * in its quote, which ends at a line that does not only go on with the text before.
+ */
+function unquoteQuery(query: string, depth: number) {
+  const [first, ...rest] = query.split('\n');
+  const lines = [first];
+  for (const [index, line] of rest.entries()) {
+    let text = line;
+    let marks = 0;
+    for (; marks < depth && QUOTE_MARK.test(text); marks++) text = text.replace(QUOTE_MARK, '');
+    // The last line is what is before the closing fence.
+    const stays =
+      index === rest.length - 1
+        ? marks === depth && !text.trim()
+        : marks === depth || (!!text.trim() && !ENDS_BLOCK.test(text));
+    if (!stays) return;
+    lines.push(text);
+  }
+  return lines.join('\n');
+}
 
 // Values are cleaned before rendering: a marker inside a rendered row can pair with another value's.
 async function queryMarkdown(dataview: DataviewApi, query: string, originFile: string) {
@@ -117,7 +141,7 @@ export class Publisher {
     const dataViewRegex = /```dataview(.+?)```/gms;
     const code = maskIndentedCode(text);
     const kept = maskIndentedCode(text, true);
-    const continuations = findContinuationLines(text);
+    const { continuations, fenced } = findLinesWithoutBlock(text);
     /** Where a skipped block opens code in the result. */
     const reopened: number[] = [];
 
@@ -125,17 +149,28 @@ export class Publisher {
     let result = '';
     let indented = '';
     let position = 0;
+    // Set once a block in a paragraph or a quote is passed over, which the text used to be paired by.
+    let passedOver = false;
     let match: RegExpExecArray | null;
     while ((match = dataViewRegex.exec(text))) {
-      const [block, query] = match;
+      const [block, rawQuery] = match;
       const { index } = match;
-      // The example can end at the opening fence of a real query, which is looked for again.
       const lineStart = text.lastIndexOf('\n', index) + 1;
       const prefix = text.slice(lineStart, index);
       // Empty when the block follows other text.
       const container = CONTAINER.test(prefix) ? prefix : '';
-      const continued = !!container && continuations.has(lineStart);
-      if (code[index] === CODE || continued) {
+      // Where Obsidian takes a %% there for a comment, running the query is what leaves it out.
+      const continued = !!container && continuations.has(lineStart) && !block.includes('%%');
+      const quoteDepth = container.split('>').length - 1;
+      let query: string | undefined = rawQuery;
+      if (quoteDepth) {
+        query = fenced.has(lineStart) ? undefined : unquoteQuery(rawQuery, quoteDepth);
+      }
+      // The end of an example or of an unclosed block can be the opening fence of a real query.
+      passedOver ||= continued || query === undefined;
+      // From then on, a block does not take the opening fence of the next one for its end.
+      const takesNext = passedOver && text.startsWith('dataview', index + block.length);
+      if (code[index] === CODE || continued || query === undefined || takesNext) {
         // In a paragraph, a closing fence that is not indented far opens a block of its own.
         if (
           continued &&
@@ -155,7 +190,8 @@ export class Publisher {
         if (dataview) {
           const markdown = await queryMarkdown(dataview, query, file.path);
           const { content } = stripObsidianComments(markdown);
-          // Each line of the result goes where the block is, without another list marker.
+          // Each line of the result gets the quote marks and the indent of the block, without
+          // another list marker.
           const indent = container.replace(/[-*+]|\d+[.)]/g, marker => ' '.repeat(marker.length));
           const placed = content.replace(/\n/g, `\n${indent}`);
           result += text.slice(position, index) + placed;

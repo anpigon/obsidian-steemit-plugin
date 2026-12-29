@@ -10,6 +10,8 @@ interface Fence {
   contained: boolean;
   /** Set by `scanCode` for a fence that is only a line of indented code. */
   example?: boolean;
+  /** Set by `scanCode` for a fence that goes on with a paragraph, which Obsidian does not have. */
+  continued?: boolean;
 }
 
 const QUOTE_PREFIX = /^(?: {0,3}>[ \t]?)*/;
@@ -23,7 +25,7 @@ const SPACES_TAB = /^ {1,3}\t/;
 const LIST_OR_QUOTE = new RegExp(`${LIST_ITEM.source}|^[ \\t]*>`);
 
 // A quote or a list item does not take in such a line without its marks or indent.
-const ENDS_BLOCK =
+export const ENDS_BLOCK =
   /^(?:[ \t]*(?:[-*+]|1[.)])\s| {0,3}(?:%%|#{1,6}(?:\s|$)|([-*_])(?:[ \t]*\1){2,}\s*$))/;
 
 // A %% at the start of a line or of a list item, which can be a task.
@@ -382,11 +384,12 @@ export function maskIndentedCode(content: string, withParagraphs = false) {
 }
 
 /**
- * Where the lines start that a block can be looked for in, but where Obsidian has none: a line
- * that goes on with a paragraph, being indented too far to start a block.
+ * Where lines start that can look like the start of a block. In `continuations`, a line is indented
+ * too far for one and goes on with a paragraph. In `fenced`, it is inside a fenced block.
  */
-export function findContinuationLines(content: string) {
-  return scanCode(content).continuations;
+export function findLinesWithoutBlock(content: string) {
+  const { continuations, fenced } = scanCode(content);
+  return { continuations, fenced };
 }
 
 function scanCode(content: string) {
@@ -396,6 +399,7 @@ function scanCode(content: string) {
   let indented = '';
   let paragraphs = '';
   const continuations = new Set<number>();
+  const fenced = new Set<number>();
   // Such a paragraph is left as code from a quote mark on. Obsidian shows the lines after it as
   // code, and a fence that is matched from the line of the mark can take in the next query.
   let quoted = false;
@@ -451,6 +455,7 @@ function scanCode(content: string) {
         const rest = line.slice(QUOTE_MARKS.exec(line)?.[0].length);
         const startsCode = startsIndentedCode(line, inList);
         fence.example = !SPACED_TAB.test(rest) && startsCode;
+        fence.continued = continuations.has(mask.length);
         isExample = fence.example;
       } else if (fence?.example && line.trim()) {
         // The indented code can end before what looks like its fence does.
@@ -459,6 +464,7 @@ function scanCode(content: string) {
       } else if (fence) {
         isExample = !!fence.example;
       }
+      if (fence && fence === lastFence && !fence.continued) fenced.add(mask.length);
       lastFence = fence;
       mask += fill(line, CODE);
       indented += isExample ? fill(line, CODE) : line;
@@ -590,5 +596,5 @@ function scanCode(content: string) {
     true,
   );
 
-  return { mask, indented, paragraphs, continuations };
+  return { mask, indented, paragraphs, continuations, fenced };
 }

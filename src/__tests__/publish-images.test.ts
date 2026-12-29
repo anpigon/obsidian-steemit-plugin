@@ -373,18 +373,15 @@ describe('a note without properties that starts with indented code', () => {
     '---\na: 1\n---\n%% secret %%\n',
     '\n\n',
     ' \n',
-  ])(
-    'is empty when there is nothing to publish: %j',
-    async body => {
-      const t = await setup(body);
-      const note = { basename: 'note', path: 'note.md' } as TFile;
+  ])('is empty when there is nothing to publish: %j', async body => {
+    const t = await setup(body);
+    const note = { basename: 'note', path: 'note.md' } as TFile;
 
-      expect((await new Publisher(t.plugin).generate(note)).body.trim()).toBe('');
-      await t.open();
-      expect(mockNotice).toHaveBeenCalledWith(expect.stringContaining('Content is empty.'));
-      expect(t.posts).toEqual([]);
-    },
-  );
+    expect((await new Publisher(t.plugin).generate(note)).body.trim()).toBe('');
+    await t.open();
+    expect(mockNotice).toHaveBeenCalledWith(expect.stringContaining('Content is empty.'));
+    expect(t.posts).toEqual([]);
+  });
 
   it('publishes the blank space around the text as it is', async () => {
     const t = await setup('\n  text  \n\n%% secret %%\n');
@@ -1142,6 +1139,15 @@ describe('a dataview block that is indented or in a quote', () => {
     expect(mockNotice).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['closed by a fence that is not indented', `    LIST %% secret %%\n${fence}`],
+    ['with a blank line', `    LIST\n\n    %% secret %%\n    ${fence}`],
+    ['after a code span that takes its opening fence', `    LIST %% secret %%\n    ${fence}`],
+  ])('publishes no comment of a block below a paragraph %s', async (_case, rest) => {
+    const { post } = await open(`text ${fence}\n    ${fence}dataview\n${rest}`);
+    expect(post.body).not.toContain('secret');
+  });
+
   it('collects no image that a block below a paragraph turns into code', async () => {
     const note = `text\n    ${fence}dataview\n    LIST\n${fence}\n![[a.png]]`;
     const { post, publisher } = await open(note);
@@ -1163,5 +1169,58 @@ describe('a dataview block that is indented or in a quote', () => {
   it('keeps the result in the list item when the block follows the marker', async () => {
     const { post } = await open(block('  ', '- '));
     expect(post.body).toBe('- - a\n  - b\n  ');
+  });
+
+  it.each([
+    ['a quote', '', '> '],
+    ['a quote without a space', '', '>'],
+    ['nested quotes', '', '> > '],
+    ['a callout', '> [!note] T\n', '> '],
+    ['a quote in a list', '- item\n\n', '  > '],
+    ['a list in a quote', '> - item\n>\n', '>   '],
+  ])('runs in %s, where the result stays', async (_case, before, marks) => {
+    const { post } = await open(`${before}${block(marks)}\n\nafter`);
+    // The indent in a list stays, as it does without a quote.
+    expect(tryQuery.mock.calls[0][0].replace(/^ +/gm, '')).toBe('\nLIST\nFROM "data"\n');
+    expect(post.body).toBe(`${before}${marks}- a\n${marks}- b\n${marks}\n\nafter`);
+  });
+
+  it('takes a line without marks into the query of a quote', async () => {
+    await open(`> ${fence}dataview\n> LIST\nFROM "data"\n> ${fence}`);
+    expect(tryQuery.mock.calls[0][0]).toBe('\nLIST\nFROM "data"\n');
+  });
+
+  it('removes comments from a result before adding the marks', async () => {
+    markdown = '- a %%secret\nmore%%\n- b';
+    const { post } = await open(block('> '));
+    expect(post.body).not.toContain('secret');
+    expect(post.body.split('\n').every(line => line.startsWith('>'))).toBe(true);
+  });
+
+  it.each([
+    ['that is never closed', `> ${fence}dataview\n> LIST`],
+    ['closed by a line without marks', `> ${fence}dataview\n> LIST\n${fence}`],
+    ['closed in a deeper quote', `> ${fence}dataview\n> LIST\n> > ${fence}`],
+    ['that a list item ends', `> ${fence}dataview\n> LIST\n- x\n> ${fence}`],
+    ['inside another block', `> ${fence}\`md\n${block('> ')}\n> ${fence}\``],
+    ['in indented code', `> text\n>\n${block('>     ')}`],
+  ])('stays as written in a quote %s', async (_case, note) => {
+    const { post } = await open(note);
+    expect(tryQuery).not.toHaveBeenCalled();
+    expect(post.body).toBe(note);
+  });
+
+  it('does not take the next opening fence after a block that was passed over', async () => {
+    const before = `> ${fence}dataview\n> LIST\n\n${fence}dataview\n`;
+    const { post } = await open(`${before}${block('')}`);
+    expect(post.body).toBe(`${before}- a\n- b\n`);
+    expect(tryQuery).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs the query that follows one that is never closed in a quote', async () => {
+    const before = `> ${fence}dataview\n> LIST\n\n`;
+    const { post } = await open(`${before}${block('')}`);
+    expect(post.body).toBe(`${before}- a\n- b\n`);
+    expect(tryQuery).toHaveBeenCalledTimes(1);
   });
 });
