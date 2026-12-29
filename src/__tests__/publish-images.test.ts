@@ -1148,4 +1148,20 @@ describe('a dataview block that is indented or in a quote', () => {
     expect(post.body).toBe(note);
     expect(publisher.images.listed).toEqual([]);
   });
+
+  it.each([
+    ['in a list item', '- item\n', '    '],
+    ['with a tab', '- item\n', '\t'],
+    ['with five spaces', '- item\n', '     '],
+    ['in a numbered item', '10. item\n', '       '],
+    ['in a nested item', '- a\n    - b\n\n', '      '],
+  ])('keeps the indent of the result %s', async (_case, before, by) => {
+    const { post } = await open(`${before}${block(by)}\nafter`);
+    expect(post.body).toBe(`${before}${by}- a\n${by}- b\n${by}\nafter`);
+  });
+
+  it('keeps the result in the list item when the block follows the marker', async () => {
+    const { post } = await open(block('  ', '- '));
+    expect(post.body).toBe('- - a\n  - b\n  ');
+  });
 });

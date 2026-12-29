@@ -131,7 +131,10 @@ export class Publisher {
       const { index } = match;
       // The example can end at the opening fence of a real query, which is looked for again.
       const lineStart = text.lastIndexOf('\n', index) + 1;
-      const continued = continuations.has(lineStart) && CONTAINER.test(text.slice(lineStart, index));
+      const prefix = text.slice(lineStart, index);
+      // Empty when the block follows other text.
+      const container = CONTAINER.test(prefix) ? prefix : '';
+      const continued = !!container && continuations.has(lineStart);
       if (code[index] === CODE || continued) {
         // In a paragraph, a closing fence that is not indented far opens a block of its own.
         if (
@@ -152,8 +155,11 @@ export class Publisher {
         if (dataview) {
           const markdown = await queryMarkdown(dataview, query, file.path);
           const { content } = stripObsidianComments(markdown);
-          result += text.slice(position, index) + content;
-          indented += kept.slice(position, index) + ' '.repeat(content.length);
+          // Each line of the result goes where the block is, without another list marker.
+          const indent = container.replace(/[-*+]|\d+[.)]/g, marker => ' '.repeat(marker.length));
+          const placed = content.replace(/\n/g, `\n${indent}`);
+          result += text.slice(position, index) + placed;
+          indented += kept.slice(position, index) + ' '.repeat(placed.length);
           position = index + block.length;
           rendered.push({ query, markdown: content });
         }
