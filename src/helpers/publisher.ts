@@ -8,7 +8,7 @@ import {
   stripObsidianComments,
 } from './utils';
 import { stripValueComments } from './dataview';
-import { CODE, maskCode, maskIndentedCode } from './comments';
+import { CODE, findContinuationLines, maskCode, maskIndentedCode } from './comments';
 import { type RenderedQuery, findCommentLeaks, readCommentData } from './comment-leaks';
 import { readImage } from './image-upload';
 import {
@@ -38,6 +38,11 @@ interface DataviewApi {
 interface DataviewWindow {
   DataviewAPI?: DataviewApi;
 }
+
+// What can be before a block on its line: indent, quote marks and list markers.
+const CONTAINER = /^(?:[ \t]|>|(?:[-*+]|\d+[.)])[ \t])*$/;
+// The end of a block whose closing fence is indented by three at most.
+const SHALLOW_END = /\n(?: {0,3}> ?)* {0,3}```$/;
 
 // Values are cleaned before rendering: a marker inside a rendered row can pair with another value's.
 async function queryMarkdown(dataview: DataviewApi, query: string, originFile: string) {
@@ -105,13 +110,16 @@ export class Publisher {
   }
 
   /**
-   * Runs the queries, except those in indented code. `indented` is what `maskIndentedCode` gives for
-   * the note with its paragraphs, moved along with its text.
+   * Runs the queries that Obsidian runs. `indented` is what `maskIndentedCode` gives for the note
+   * with its paragraphs, moved along with its text, and marks the code that a skipped block opens.
    */
   async renderDataViews(text: string, file: TFile) {
     const dataViewRegex = /```dataview(.+?)```/gms;
     const code = maskIndentedCode(text);
     const kept = maskIndentedCode(text, true);
+    const continuations = findContinuationLines(text);
+    /** Where a skipped block opens code in the result. */
+    const reopened: number[] = [];
 
     const rendered: RenderedQuery[] = [];
     let result = '';
@@ -122,7 +130,18 @@ export class Publisher {
       const [block, query] = match;
       const { index } = match;
       // The example can end at the opening fence of a real query, which is looked for again.
-      if (code[index] === CODE) {
+      const lineStart = text.lastIndexOf('\n', index) + 1;
+      const continued = continuations.has(lineStart) && CONTAINER.test(text.slice(lineStart, index));
+      if (code[index] === CODE || continued) {
+        // In a paragraph, a closing fence that is not indented far opens a block of its own.
+        if (
+          continued &&
+          SHALLOW_END.test(block) &&
+          /^[ \t\r]*(\n|$)/.test(text.slice(index + block.length))
+        ) {
+          const closing = text.lastIndexOf('\n', index + block.length) + 1;
+          reopened.push(result.length + closing - position);
+        }
         dataViewRegex.lastIndex = index + 1;
         continue;
       }
@@ -153,10 +172,15 @@ export class Publisher {
         ...unreadable.map(name => `"${name}" could not be checked for private text.`),
       ];
     }
-    return {
-      text: result + text.slice(position),
-      indented: indented + kept.slice(position),
-    };
+    const output = result + text.slice(position);
+    indented += kept.slice(position);
+    for (const from of reopened) {
+      const opened = maskCode(output.slice(from));
+      indented =
+        indented.slice(0, from) +
+        Array.from(opened, (char, i) => (char === CODE ? CODE : indented[from + i])).join('');
+    }
+    return { text: output, indented };
   }
 
   /** Also finds the images that a Dataview query shows. Nothing is uploaded here. */

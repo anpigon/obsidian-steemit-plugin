@@ -381,12 +381,21 @@ export function maskIndentedCode(content: string, withParagraphs = false) {
   );
 }
 
+/**
+ * Where the lines start that a block can be looked for in, but where Obsidian has none: a line
+ * that goes on with a paragraph, being indented too far to start a block.
+ */
+export function findContinuationLines(content: string) {
+  return scanCode(content).continuations;
+}
+
 function scanCode(content: string) {
   const lines = splitLines(content);
   const hasQuote = lines.some(line => splitQuote(line).quoteDepth);
   let mask = '';
   let indented = '';
   let paragraphs = '';
+  const continuations = new Set<number>();
   // Such a paragraph is left as code from a quote mark on. Obsidian shows the lines after it as
   // code, and a fence that is matched from the line of the mark can take in the next query.
   let quoted = false;
@@ -407,7 +416,10 @@ function scanCode(content: string) {
 
   const fill = (text: string, char: string) => text.replace(/[^\r\n]/g, char);
 
-  /** Whether a line with text, which no code span has reached, is indented code. */
+  /**
+   * Whether a line with text, which no code span has reached, is indented code. It is noted if it
+   * is indented as far as code but goes on with a paragraph.
+   */
   const startsIndentedCode = (line: string, inList: boolean) => {
     const marks = QUOTE_MARKS.exec(line)?.[0] ?? '';
     const quoteDepth = marks.split('>').length - 1;
@@ -423,6 +435,8 @@ function scanCode(content: string) {
     // line is not right of its marker.
     const leftOfList =
       !!quoteDepth && blankDepth <= quoteDepth && indent === 4 && markerEnds[quoteDepth] >= 4;
+    // Every line that is added to the mask is added in full, so this is where the line starts.
+    if (!afterBreak && indent >= listIndent + 4) continuations.add(mask.length);
     return afterBreak && (indent >= listIndent + 4 || leftOfList) && !spacedTab;
   };
 
@@ -435,7 +449,8 @@ function scanCode(content: string) {
       if (fence && fence !== lastFence) {
         // Also without quotes, Obsidian runs a query after spaces and a tab.
         const rest = line.slice(QUOTE_MARKS.exec(line)?.[0].length);
-        fence.example = !SPACED_TAB.test(rest) && startsIndentedCode(line, inList);
+        const startsCode = startsIndentedCode(line, inList);
+        fence.example = !SPACED_TAB.test(rest) && startsCode;
         isExample = fence.example;
       } else if (fence?.example && line.trim()) {
         // The indented code can end before what looks like its fence does.
@@ -575,5 +590,5 @@ function scanCode(content: string) {
     true,
   );
 
-  return { mask, indented, paragraphs };
+  return { mask, indented, paragraphs, continuations };
 }

@@ -1099,10 +1099,53 @@ describe('a dataview block inside indented code', () => {
 
   it.each([
     ['in a list', `- item\n\n${indent(query)}`, '- item\n\n    - result'],
-    ['after a paragraph line', `text\n${indent(query)}`, 'text\n    - result'],
     ['by spaces and a tab', `text\n\n${indent(query, '  \t')}`, 'text\n\n  \t- result'],
   ])('is still run when it is indented %s', async (_case, note, expected) => {
     const { post } = await open(note);
     expect(post.body).toBe(expected);
+  });
+});
+
+describe('a dataview block that is indented or in a quote', () => {
+  const dataviewWindow = window as unknown as { DataviewAPI?: object };
+  const tryQuery = vi.fn(async (_query: string) => ({ type: 'list', values: [] }));
+  let markdown = '';
+  beforeEach(() => {
+    markdown = '- a\n- b\n';
+    tryQuery.mockClear();
+    dataviewWindow.DataviewAPI = { tryQuery, markdownList: () => markdown };
+  });
+  afterEach(() => delete dataviewWindow.DataviewAPI);
+
+  const fence = '```';
+  const block = (by: string, first = by) =>
+    `${first}${fence}dataview\n${by}LIST\n${by}FROM "data"\n${by}${fence}`;
+  const open = async (body: string) => {
+    const t = await setup(body, { 'a.png': 'A' });
+    const publisher = new Publisher(t.plugin);
+    const post = await publisher.generate({ basename: 'note', path: 'note.md' } as TFile);
+    return { post, publisher };
+  };
+
+  it.each([
+    ['below a paragraph with four spaces', `text\n${block('    ')}`],
+    ['below a paragraph with a tab', `text\n${block('\t')}`],
+    ['below a paragraph with spaces and a tab', `text\n${block('  \t')}`],
+    ['below a list item with six spaces', `- item\n${block('      ')}`],
+    ['below a task with six spaces', `- [ ] item\n${block('      ')}`],
+    ['below a paragraph twice', `text\n${block('    ')}\n${block('    ')}`],
+    ['below a paragraph in a quote', `> text\n${block('>     ')}`],
+  ])('is not run %s', async (_case, note) => {
+    const { post } = await open(`${note}\n![[missing|x]]`);
+    expect(tryQuery).not.toHaveBeenCalled();
+    expect(post.body.startsWith(note)).toBe(true);
+    expect(mockNotice).not.toHaveBeenCalled();
+  });
+
+  it('collects no image that a block below a paragraph turns into code', async () => {
+    const note = `text\n    ${fence}dataview\n    LIST\n${fence}\n![[a.png]]`;
+    const { post, publisher } = await open(note);
+    expect(post.body).toBe(note);
+    expect(publisher.images.listed).toEqual([]);
   });
 });
