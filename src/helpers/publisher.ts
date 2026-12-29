@@ -8,7 +8,7 @@ import {
   stripObsidianComments,
 } from './utils';
 import { stripValueComments } from './dataview';
-import { CODE, maskCode, maskIndentedCode } from './comments';
+import { CODE, ENDS_BLOCK, findLinesWithoutBlock, maskCode, maskIndentedCode } from './comments';
 import { type RenderedQuery, findCommentLeaks, readCommentData } from './comment-leaks';
 import { readImage } from './image-upload';
 import {
@@ -37,6 +37,38 @@ interface DataviewApi {
 
 interface DataviewWindow {
   DataviewAPI?: DataviewApi;
+}
+
+// What can be before a block on its line: indent, quote marks and list markers.
+const CONTAINER = /^(?:[ \t]|>|(?:[-*+]|\d+[.)])[ \t])*$/;
+// The end of a block whose closing fence is indented by three at most.
+const SHALLOW_END = /\n(?: {0,3}> ?)* {0,3}```$/;
+
+// What can follow the backticks that end a block in a quote: more of them, and blank space.
+const CLOSING_REST = /^(`*)[ \t\r]*(?=\n|$)/;
+
+const QUOTE_MARK = /^[ \t]*>[ \t]?/;
+
+/**
+ * The query of a block in a quote, without the quote marks. Undefined if the block is not closed
+ * in its quote, which ends at a line that does not only go on with the text before.
+ */
+function unquoteQuery(query: string, depth: number) {
+  const [first, ...rest] = query.split('\n');
+  const lines = [first];
+  for (const [index, line] of rest.entries()) {
+    let text = line;
+    let marks = 0;
+    for (; marks < depth && QUOTE_MARK.test(text); marks++) text = text.replace(QUOTE_MARK, '');
+    // The last line is what is before the closing fence.
+    const stays =
+      index === rest.length - 1
+        ? marks === depth && !text.trim()
+        : marks === depth || (!!text.trim() && !ENDS_BLOCK.test(text));
+    if (!stays) return;
+    lines.push(text);
+  }
+  return lines.join('\n');
 }
 
 // Values are cleaned before rendering: a marker inside a rendered row can pair with another value's.
@@ -105,24 +137,58 @@ export class Publisher {
   }
 
   /**
-   * Runs the queries, except those in indented code. `indented` is what `maskIndentedCode` gives for
-   * the note with its paragraphs, moved along with its text.
+   * Runs the queries that Obsidian runs. `indented` is what `maskIndentedCode` gives for the note
+   * with its paragraphs, moved along with its text, and marks the code that a skipped block opens.
    */
   async renderDataViews(text: string, file: TFile) {
     const dataViewRegex = /```dataview(.+?)```/gms;
     const code = maskIndentedCode(text);
     const kept = maskIndentedCode(text, true);
+    const { continuations, fenced } = findLinesWithoutBlock(text);
+    /** Where a skipped block opens code in the result. */
+    const reopened: number[] = [];
 
     const rendered: RenderedQuery[] = [];
     let result = '';
     let indented = '';
     let position = 0;
+    // Set once a block in a paragraph or a quote is passed over, which the text used to be paired by.
+    let passedOver = false;
     let match: RegExpExecArray | null;
     while ((match = dataViewRegex.exec(text))) {
-      const [block, query] = match;
+      const [block, rawQuery] = match;
       const { index } = match;
-      // The example can end at the opening fence of a real query, which is looked for again.
-      if (code[index] === CODE) {
+      const lineStart = text.lastIndexOf('\n', index) + 1;
+      const prefix = text.slice(lineStart, index);
+      // Empty when the block follows other text.
+      const container = CONTAINER.test(prefix) ? prefix : '';
+      // Where Obsidian takes a %% there for a comment, running the query is what leaves it out.
+      const continued = !!container && continuations.has(lineStart) && !block.includes('%%');
+      const quoteDepth = container.split('>').length - 1;
+      let query: string | undefined = rawQuery;
+      let end = index + block.length;
+      if (quoteDepth) {
+        // A block on one line is inline code, which other text can follow.
+        const rest = rawQuery.includes('\n') ? CLOSING_REST.exec(text.slice(end)) : undefined;
+        end += rest?.[1].length ?? 0;
+        query =
+          rest === null || fenced.has(lineStart) ? undefined : unquoteQuery(rawQuery, quoteDepth);
+      }
+      // The end of an example or of an unclosed block can be the opening fence of a real query.
+      passedOver ||= continued || query === undefined;
+      // From then on, a block does not take the opening fence of the next one for its end.
+      const takesNext = passedOver && text.startsWith('dataview', index + block.length);
+      if (code[index] === CODE || continued || query === undefined || takesNext) {
+        // In a paragraph, a closing fence that is not indented far opens a block of its own.
+        if (
+          continued &&
+          SHALLOW_END.test(block) &&
+          /^[ \t\r]*(\n|$)/.test(text.slice(index + block.length))
+        ) {
+          // A line feed right after the block is not where its last line starts.
+          const closing = text.lastIndexOf('\n', index + block.length - 1) + 1;
+          reopened.push(result.length + closing - position);
+        }
         dataViewRegex.lastIndex = index + 1;
         continue;
       }
@@ -133,9 +199,13 @@ export class Publisher {
         if (dataview) {
           const markdown = await queryMarkdown(dataview, query, file.path);
           const { content } = stripObsidianComments(markdown);
-          result += text.slice(position, index) + content;
-          indented += kept.slice(position, index) + ' '.repeat(content.length);
-          position = index + block.length;
+          // Each line of the result gets the quote marks and the indent of the block, without
+          // another list marker.
+          const indent = container.replace(/[-*+]|\d+[.)]/g, marker => ' '.repeat(marker.length));
+          const placed = content.replace(/\n/g, `\n${indent}`);
+          result += text.slice(position, index) + placed;
+          indented += kept.slice(position, index) + ' '.repeat(placed.length);
+          position = end;
           rendered.push({ query, markdown: content });
         }
       } catch (err) {
@@ -153,10 +223,18 @@ export class Publisher {
         ...unreadable.map(name => `"${name}" could not be checked for private text.`),
       ];
     }
-    return {
-      text: result + text.slice(position),
-      indented: indented + kept.slice(position),
-    };
+    const output = result + text.slice(position);
+    indented += kept.slice(position);
+    for (const from of reopened) {
+      const opened = maskCode(output.slice(from));
+      indented =
+        indented.slice(0, from) +
+        // By UTF-16 units, as positions are counted. `Array.from` alone would go by characters.
+        Array.from(opened.split(''), (char, i) => (char === CODE ? CODE : indented[from + i])).join(
+          '',
+        );
+    }
+    return { text: output, indented };
   }
 
   /** Also finds the images that a Dataview query shows. Nothing is uploaded here. */
