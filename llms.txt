@@ -2,7 +2,7 @@
 
 > The Steemit plugin for Obsidian is a community plugin that publishes the current Markdown note to the Steemit blockchain blogging platform. You choose the title, tags and rewards before publishing, and the post is signed on your computer with your posting key.
 
-Version 0.9.0, checked on 2026-12-27. Community plugin by anpigon, MIT license. Not an official Obsidian or Steemit product.
+Version 0.9.2, checked on 2026-12-29. Community plugin by anpigon, MIT license. Not an official Obsidian or Steemit product.
 
 ## Facts
 - Publish from your note: Run one command, check the details, press Publish.
@@ -14,7 +14,7 @@ Version 0.9.0, checked on 2026-12-27. Community plugin by anpigon, MIT license. 
 - Comments stay out: %% comments %% are not published, except inside code.
 - Properties are settings: title, tags, category and permlink are read from the note and written back after publishing, together with url and steemit-record.
 - Links that keep working: A wikilink to a note you have published becomes a Steemit link. Inside code it stays as written.
-- Dataview results: With Dataview installed, dataview blocks are published as their results; dataviewjs blocks are not run. The publish window warns you if a result may show something from a %% comment.
+- Dataview results: With Dataview installed, dataview blocks are published as their results; dataviewjs blocks and examples in indented code are not run. The publish window warns you if a result may show something from a %% comment.
 - Import a post: Put a post URL in the url property and run “Import from URL”. This replaces the content of the open note.
 - Import into a new note: “Import post into a new note” creates a note from a post’s address. No open note is needed, and no file is replaced.
 - Save all posts: Save all posts of an account as notes in a folder, with no posting key. You can stop and continue. Comments and reposts are left out, images stay links, and posts already saved are skipped, not updated.
@@ -33,7 +33,7 @@ Version 0.9.0, checked on 2026-12-27. Community plugin by anpigon, MIT license. 
 ## Questions
 - Which key do I enter? Your private posting key. Not your master password, active key or owner key. The plugin compares a key you enter with your account’s public keys and saves only a posting key.
 - Where is my key kept? In Obsidian’s Keychain on this device, not in the vault. Obsidian encrypts it when the operating system offers that, and stores it unencrypted when it does not. Other plugins in the same vault can read it.
-- Are comments always removed? Text between %% and %% is left out, on its own lines or inside a sentence. The exception is code: %% in a code block, inline code, or a line indented 4 spaces or more that reads as code is published. Double brackets [[ ]] in a code block or inline code are published as written too. An unclosed comment hides the rest of the note. A Dataview query can still show a field, tag or link from a comment, and the publish window warns you when it finds one.
+- Are comments always removed? Text between %% and %% is left out, on its own lines or inside a sentence. The exception is code: %% in a code block, inline code, or a line indented 4 spaces or more that reads as code is published. Double brackets [[ ]] in a code block or inline code are published as written too. A comment that is never closed, or that ends outside the quote or list item it started in, hides the rest of the note, and a notice tells you. If code at the start of a note has a comment, the publish window warns you that it will be public. A Dataview query can still show a field, tag or link from a comment, and the publish window warns you when it finds one.
 - Are images uploaded? Yes. PNG, JPEG, GIF and WebP images from your vault are uploaded to steemitimages.com when you publish, and your note is not changed. The publish window lists them first, and you can turn off “Upload images” there; the images then do not show in the post. The uploaded copy has no location, camera data or other hidden metadata, and the file name is not sent. Uploaded images are public, and it may not be possible to remove them. Other images, such as SVG files or images written as HTML, are not uploaded.
 - Does it work on mobile? No. The plugin is for desktop only.
 - Why is the community list disabled? You already have a post with this permlink, and Steem does not let an update change its community. The list can also be fixed when the plugin cannot tell whether the post from this note still exists. For a new post you can choose, even if the note or the settings have a category.
