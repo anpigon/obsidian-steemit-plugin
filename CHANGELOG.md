@@ -2,6 +2,23 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [0.9.3](https://github.com/anpigon/obsidian-steemit-plugin/compare/0.9.2...0.9.3) (2026-12-29)
+
+
+### Bug Fixes
+
+* a `dataview` query in a quote or callout is run, and its result stays in the quote ([#88](https://github.com/anpigon/obsidian-steemit-plugin/pull/88)). Before, it failed with a notice.
+* the whole result of a `dataview` query in a list keeps the indent of its block ([#88](https://github.com/anpigon/obsidian-steemit-plugin/pull/88)). Before, only the first line did, so the rest could leave the list item.
+* a `dataview` block indented by four spaces or a tab directly below a paragraph stays as written, as in Obsidian ([#88](https://github.com/anpigon/obsidian-steemit-plugin/pull/88)). Before, it was run.
+
+### Known limits
+
+* a `dataview` block that is not closed inside its quote stays as written, although Obsidian runs it
+* a `dataview` block below a paragraph is still run when it contains `%%`, so that a comment in it is not published
+* when a comment is not closed in the quote or list where it opened, text after it that Obsidian shows can be left out as well. Look at the preview when the notice about an unclosed comment appears.
+* hidden text can still be published when a quote directly below a list item opens a `%%` comment and a line with a space and a tab closes it
+* for some lines that mix quotes, lists and indentation, Obsidian shows code but the plugin does not recognise it. Double brackets there are still converted, and an embedded image can be uploaded.
+
 ## [0.9.2](https://github.com/anpigon/obsidian-steemit-plugin/compare/0.9.1...0.9.2) (2026-12-29)
 
 
