@@ -1,4 +1,5 @@
 import type { TFile } from 'obsidian';
+import { pngOf } from './helpers/images';
 import { Publisher } from '../helpers/publisher';
 import { SteemitClient } from '../helpers/steemit-client';
 import type SteemitPlugin from '../main';
@@ -306,5 +307,71 @@ describe('tags', () => {
   ])('splits %j without empty tags', (tags, expected) => {
     const post = { category: '', permlink: 'p', title: 't', body: 'b', tags };
     expect(new SteemitClient().createTags(post)).toEqual(expected);
+  });
+});
+
+describe('Publisher.generate with callouts and highlights', () => {
+  const dataviewWindow = window as unknown as { DataviewAPI?: object };
+  afterEach(() => delete dataviewWindow.DataviewAPI);
+
+  function publish(note: string) {
+    const files: Record<string, { path: string; extension: string }> = {
+      'a.png': { path: 'a.png', extension: 'png' },
+      other: { path: 'other.md', extension: 'md' },
+    };
+    const plugin = {
+      app: {
+        vault: {
+          read: async () => note,
+          getMarkdownFiles: () => [],
+          readBinary: async () => pngOf('a').buffer,
+        },
+        metadataCache: {
+          getFirstLinkpathDest: (path: string) => files[path] ?? null,
+          getFileCache: (file: { path?: string }) =>
+            file.path === 'other.md'
+              ? { frontmatter: { permlink: 'x', url: 'https://steemit.com/x' } }
+              : null,
+        },
+      },
+      imageUrls: new Map(),
+      settings: {},
+    };
+    const publisher = new Publisher(plugin as unknown as SteemitPlugin);
+    return publisher
+      .generate({ basename: 'note', path: 'note.md' } as TFile)
+      .then(post => ({ publisher, post }));
+  }
+
+  it('links a note inside a highlight and a callout title, after emoji and with CRLF', async () => {
+    const { post } = await publish('> [!note] 😀 [[other]]\r\n> ==😀 [[other|b]]==\r\n');
+    expect(post.body).toBe(
+      '> <b>😀 [other](https://steemit.com/x)</b>\r\n>\r\n> <b>😀 [b](https://steemit.com/x)</b>\r\n',
+    );
+  });
+
+  it('leaves images and links in code alone, and splits the images from the same text', async () => {
+    const { publisher, post } = await publish(
+      '==😀😀==\n> [!tip]\n> `![[a.png]] ==x== [[other]]`\n\n==[[other]]== ![[a.png]] `![[a.png]]`',
+    );
+    expect(post.body).toBe(
+      '<b>😀😀</b>\n> <b>Tip</b>\n>\n> `![[a.png]] ==x== [[other]]`\n\n<b>[other](https://steemit.com/x)</b> ![[a.png]] `![[a.png]]`',
+    );
+    const parts = publisher.images.parts.map(part =>
+      typeof part === 'string' ? part : '![[a.png]]',
+    );
+    expect(parts.join('')).toBe(post.body);
+    expect(publisher.images.listed).toHaveLength(1);
+  });
+
+  it('converts a Dataview result inside a callout, and nothing that a comment hides', async () => {
+    dataviewWindow.DataviewAPI = {
+      tryQuery: async () => ({ type: 'list', values: [] }),
+      markdownList: () => '- ==one==\n- two %%==hidden==%%',
+    };
+    const { post } = await publish(
+      '> [!note] T\n> ```dataview\n> LIST\n> ```\n%%\n> [!note] secret\n%%',
+    );
+    expect(post.body).toBe('> <b>T</b>\n>\n> - <b>one</b>\n> - two \n');
   });
 });

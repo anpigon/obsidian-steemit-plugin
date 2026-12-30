@@ -1182,7 +1182,9 @@ describe('a dataview block that is indented or in a quote', () => {
     const { post } = await open(`${before}${block(marks)}\n\nafter`);
     // The indent in a list stays, as it does without a quote.
     expect(tryQuery.mock.calls[0][0].replace(/^ +/gm, '')).toBe('\nLIST\nFROM "data"\n');
-    expect(post.body).toBe(`${before}${marks}- a\n${marks}- b\n${marks}\n\nafter`);
+    // The title of a callout is published in bold on a line of its own.
+    const written = before.replace('[!note] T\n', '<b>T</b>\n>\n');
+    expect(post.body).toBe(`${written}${marks}- a\n${marks}- b\n${marks}\n\nafter`);
   });
 
   it('takes a line without marks into the query of a quote', async () => {

@@ -10,6 +10,7 @@ import {
 import { stripValueComments } from './dataview';
 import { CODE, ENDS_BLOCK, findLinesWithoutBlock, maskCode, maskIndentedCode } from './comments';
 import { type RenderedQuery, findCommentLeaks, readCommentData } from './comment-leaks';
+import { convertCalloutsAndHighlights } from './callouts';
 import { readImage } from './image-upload';
 import {
   BodyPart,
@@ -112,9 +113,12 @@ export class Publisher {
     const rendered = await this.renderDataViews(content, file);
     body = rendered.text;
     // A query result before indented code can make it read as text, but it stays code.
-    const mask = Array.from(maskCode(body).split(''), (char, index) =>
+    const masked = Array.from(maskCode(body).split(''), (char, index) =>
       rendered.indented[index] === CODE ? CODE : char,
     ).join('');
+    // From here on the text is what Steemit shows: the preview, the images and the post use it.
+    const { text: converted, mask } = convertCalloutsAndHighlights(body, masked);
+    body = converted;
     this.images = await this.findImages(body, file, mask);
     body = await this.renderLinksToFullPath(body, file, mask);
 
