@@ -98,9 +98,15 @@ describe('hints about links that are lost', () => {
     expect(hints).toEqual({ ...none, files: ['paper.pdf', 'music/song.mp3', 'map.canvas'] });
   });
 
-  it('leaves images to the list of images, also those that are not found', async () => {
-    const { hints } = await generate('![[pic.png]] [[pic.png]] ![[gone.png]] ![x](gone.jpg)');
+  it('leaves embedded images to the list of images, also those that are not found', async () => {
+    const { hints } = await generate('![[pic.png]] ![[gone.png]] ![x](gone.jpg)');
     expect(hints).toEqual(none);
+  });
+
+  it('names links to images, which stay as written or become plain text', async () => {
+    const { body, hints } = await generate('[[pic.png]] [[pic.png|x]] [[gone.png]] ![[pic.png]]');
+    expect(body).toBe('[[pic.png]] [[pic.png|x]] gone.png ![[pic.png]]');
+    expect(hints).toEqual({ ...none, files: ['pic.png'], notFound: ['gone.png'] });
   });
 
   it('reports nothing in code or comments', async () => {

@@ -46,7 +46,7 @@ const LINK_HINTS: [keyof LinkHints, string][] = [
   ['notFound', 'Not found, so these links become plain text:'],
   ['headings', 'Links to headings of this note become plain text:'],
   ['embeds', 'The content of these embedded notes is not published:'],
-  ['files', 'Steemit cannot show these files. Their links and embeds stay as written:'],
+  ['files', 'These files are not published. Links to them and embeds of them stay as written:'],
 ];
 
 async function withTimeout<T>(promise: Promise<T>): Promise<T> {

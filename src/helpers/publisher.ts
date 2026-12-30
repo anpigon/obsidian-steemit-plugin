@@ -21,7 +21,7 @@ import {
   namesFile,
   PostImages,
 } from './images';
-import { addLinkHint, LinkHints, noLinkHints } from './link-hints';
+import { linkHinter, LinkHints, noLinkHints } from './link-hints';
 import { SteemitPost } from '../types';
 
 type DataviewResult =
@@ -305,6 +305,7 @@ export class Publisher {
       mask[index] === CODE ? CODE : char,
     );
     const linkedFileMatches = [...visible.matchAll(linkedFileRegex)];
+    const addHint = hints && linkHinter(hints, text, mask);
 
     if (linkedFileMatches.length) {
       for (const { index, 0: match } of linkedFileMatches) {
@@ -355,10 +356,7 @@ export class Publisher {
               replaceWith(prettyName);
             }
           }
-          if (hints) {
-            const name = linkedFileName;
-            addLinkHint(hints, { text, mask, index, target, name, file: linkedFile, published });
-          }
+          addHint?.({ index, target, name: linkedFileName, file: linkedFile, published });
         } catch (err) {
           console.error(err);
           continue;
