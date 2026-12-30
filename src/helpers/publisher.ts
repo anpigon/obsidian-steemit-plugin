@@ -341,9 +341,10 @@ export class Publisher {
           let published = false;
           if (linkedFile?.extension === 'md') {
             const frontmatter = this.plugin.app.metadataCache.getFileCache(linkedFile)?.frontmatter;
-            if (frontmatter && 'permlink' in frontmatter) {
+            const { permlink, title, url } = frontmatter ?? {};
+            // A note template can leave `permlink` empty, and such a note is not published.
+            if (frontmatter && 'permlink' in frontmatter && (url || (permlink ?? '') !== '')) {
               published = true;
-              const { permlink, title, url } = frontmatter;
               if (url) {
                 replaceWith(`[${title || prettyName}](${url})`);
               } else {

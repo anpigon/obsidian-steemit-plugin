@@ -1,5 +1,5 @@
 import type { TFile } from 'obsidian';
-import { CODE } from './comments';
+import { CODE, ESCAPED } from './comments';
 import { extensionOf, isImage } from './images';
 
 /** What a post loses of the `[[...]]` of its note, by name. It only informs the user. */
@@ -32,45 +32,31 @@ export interface ConvertedLink {
   published: boolean;
 }
 
-/** Whether a position is in an HTML comment, which is not shown, so nothing is lost in it. */
+/**
+ * Whether a position is in an HTML comment, which is not shown, so nothing is lost in it. The
+ * positions that are asked about have to rise.
+ */
 function findHtmlComments(text: string, mask: string) {
-  /** Where code was left out, in the positions of the text. */
-  const cuts: { at: number; total: number }[] = [];
-  let total = 0;
-  // Not the ones that code only shows.
-  const visible = text.replace(/<!--|-->/g, (mark, at: number) => {
-    if (mask[at] !== CODE) return mark;
-    total += mark.length;
-    cuts.push({ at, total });
-    return '';
-  });
-  const positionsOf = (mark: string) => {
-    const found: number[] = [];
-    for (let at = visible.indexOf(mark); at >= 0; at = visible.indexOf(mark, at + 1)) {
-      found.push(at);
+  /** Where the text of each comment starts, and where the comment ends. */
+  const comments: { start: number; end: number }[] = [];
+  let open = text.indexOf('<!--');
+  while (open >= 0) {
+    // One that is escaped, or an example in code, opens nothing.
+    if (mask[open] === CODE || mask[open] === ESCAPED) {
+      open = text.indexOf('<!--', open + 1);
+      continue;
     }
-    return found;
-  };
-  const opens = positionsOf('<!--');
-  const closes = positionsOf('-->');
-  /** How many of the sorted items pass, which are all before the others. */
-  const count = <T>(items: T[], passes: (item: T) => boolean) => {
-    let low = 0;
-    let high = items.length;
-    while (low < high) {
-      const middle = (low + high) >> 1;
-      if (passes(items[middle])) low = middle + 1;
-      else high = middle;
-    }
-    return low;
-  };
+    // What is in a comment is not markdown, so the next mark closes it, whatever the mask says.
+    const close = text.indexOf('-->', open + 2);
+    const end = close < 0 ? Infinity : close + 3;
+    comments.push({ start: open + 4, end });
+    open = close < 0 ? -1 : text.indexOf('<!--', end);
+  }
 
+  let next = 0;
   return (index: number) => {
-    const end = index - (cuts[count(cuts, cut => cut.at < index) - 1]?.total ?? 0);
-    /** The last mark that is whole before `end`. */
-    const last = (found: number[], length: number) =>
-      found[count(found, at => at + length <= end) - 1] ?? -1;
-    return last(opens, 4) > last(closes, 3);
+    while (next < comments.length && comments[next].end <= index) next++;
+    return next < comments.length && comments[next].start <= index;
   };
 }
 

@@ -13,6 +13,11 @@ const files: Record<string, { path: string; extension: string; frontmatter?: obj
   Draft: { path: 'Draft.md', extension: 'md' },
   Other: { path: 'sub/Other.md', extension: 'md', frontmatter: {} },
   Out: { path: 'Out.md', extension: 'md', frontmatter: { permlink: 'out', title: 'T' } },
+  Empty: { path: 'Empty.md', extension: 'md', frontmatter: { permlink: null } },
+  Blank: { path: 'Blank.md', extension: 'md', frontmatter: { permlink: '' } },
+  Zero: { path: 'Zero.md', extension: 'md', frontmatter: { permlink: 0 } },
+  Linked: { path: 'Linked.md', extension: 'md', frontmatter: { permlink: '', url: '/u' } },
+  Address: { path: 'Address.md', extension: 'md', frontmatter: { url: '/u' } },
   'paper.pdf': { path: 'paper.pdf', extension: 'pdf' },
   'song.mp3': { path: 'music/song.mp3', extension: 'mp3' },
   'map.canvas': { path: 'map.canvas', extension: 'canvas' },
@@ -145,5 +150,30 @@ describe('hints about links that are lost', () => {
   it('does not collect twice around images', async () => {
     const { hints } = await generate('[[Draft]] ![[pic.png]] [[Draft]]');
     expect(hints).toEqual({ ...none, notPublished: ['Draft'] });
+  });
+
+  it('takes a note with an empty permlink and no url for one that is not published', async () => {
+    const { body, hints } = await generate('[[Empty]] [[Blank|b]] ![[Empty]]');
+    expect(body).toBe('Empty b !Empty');
+    expect(hints).toEqual({ ...none, notPublished: ['Empty', 'Blank'], embeds: ['Empty'] });
+  });
+
+  it('keeps the other links to notes as they were', async () => {
+    const { body, hints } = await generate('[[Zero]] [[Linked]] [[Address]]');
+    expect(body).toBe('[Zero](/@tester/0) [Linked](/u) Address');
+    expect(hints).toEqual({ ...none, notPublished: ['Address'] });
+  });
+
+  it.each([
+    ['an escaped opening, which starts no comment', '\\<!-- [[Draft]] -->', ['Draft']],
+    ['an opening after an escaped backslash', '\\\\<!-- [[Draft]] -->', []],
+    ['a closing that looks like code', '<!-- `a --> b` [[Draft]]', ['Draft']],
+    ['a closing between two backticks', '<!-- ` --> ` [[Draft]]', ['Draft']],
+    ['an opening that is only an example', '`<!--` [[Draft]]', ['Draft']],
+    ['a comment that closes itself', '<!--> [[Draft]]', ['Draft']],
+    ['a second comment', '<!-- a --> <!-- [[Draft]] --> [[Gone]]', []],
+  ])('follows HTML comments: %s', async (_case, note, notPublished) => {
+    const { hints } = await generate(note);
+    expect(hints.notPublished).toEqual(notPublished);
   });
 });
