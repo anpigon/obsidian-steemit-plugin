@@ -2,6 +2,25 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [0.10.0](https://github.com/anpigon/obsidian-steemit-plugin/compare/0.9.3...0.10.0) (2026-12-31)
+
+
+### Features
+
+* callouts are published as quotes with a bold title, and `==highlights==` as bold text ([#93](https://github.com/anpigon/obsidian-steemit-plugin/pull/93)). Before, Steemit showed the raw characters, such as `[!note]` and `==`. A folded callout is published with its whole content. The note is not changed.
+* the publish window lists what a post loses from the links of its note ([#94](https://github.com/anpigon/obsidian-steemit-plugin/pull/94)): links that become plain text, embedded notes whose content is not published, and links to other files. These are hints and do not stop publishing.
+
+### Bug Fixes
+
+* a link to a note with an empty `permlink` and no `url` is published as plain text ([#94](https://github.com/anpigon/obsidian-steemit-plugin/pull/94)). Before, it became a broken link.
+
+### Known limits
+
+* in unusual places, such as next to HTML or a formula that is not closed, a callout or highlight can stay as written
+* for some lines that mix quotes, lists and indentation, Obsidian shows code but the plugin does not recognise it. Double brackets and `==` there are still converted, and an embedded image can be uploaded. Look at the preview before you publish.
+* in a list, a line with `$$` that is not closed directly below a callout title can turn the text after it into a formula
+* links in Markdown form, such as `[text](Other%20note.md)`, are not converted, and the publish window does not list them
+
 ## [0.9.3](https://github.com/anpigon/obsidian-steemit-plugin/compare/0.9.2...0.9.3) (2026-12-29)
 
 
