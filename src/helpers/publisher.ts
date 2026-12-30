@@ -21,6 +21,7 @@ import {
   namesFile,
   PostImages,
 } from './images';
+import { addLinkHint, LinkHints, noLinkHints } from './link-hints';
 import { SteemitPost } from '../types';
 
 type DataviewResult =
@@ -95,6 +96,8 @@ export class Publisher {
   warnings: string[] = [];
   /** The images of the generated post, whose own text still has the embeds. */
   images: PostImages = { parts: [], listed: [], skipped: [] };
+  /** The links and embeds of the post that lose something. */
+  hints: LinkHints = noLinkHints();
 
   constructor(private readonly plugin: SteemitPlugin) {}
 
@@ -120,7 +123,8 @@ export class Publisher {
     const { text: converted, mask } = convertCalloutsAndHighlights(body, masked);
     body = converted;
     this.images = await this.findImages(body, file, mask);
-    body = await this.renderLinksToFullPath(body, file, mask);
+    this.hints = noLinkHints();
+    body = await this.renderLinksToFullPath(body, file, mask, this.hints);
 
     const text = (key: string) => {
       const value = frontMatter?.[key] as string | number | string[] | null | undefined;
@@ -286,7 +290,12 @@ export class Publisher {
   }
 
   /** Leaves code as it is. `mask` is what `maskCode` gives for the text. */
-  async renderLinksToFullPath(text: string, file: TFile, mask = maskCode(text)): Promise<string> {
+  async renderLinksToFullPath(
+    text: string,
+    file: TFile,
+    mask = maskCode(text),
+    hints?: LinkHints,
+  ): Promise<string> {
     let result = '';
     let position = 0;
 
@@ -328,9 +337,11 @@ export class Publisher {
             // 내부 파일 링크가 없는 경우 prettyName만 표시한다.
             replaceWith(prettyName);
           }
+          let published = false;
           if (linkedFile?.extension === 'md') {
             const frontmatter = this.plugin.app.metadataCache.getFileCache(linkedFile)?.frontmatter;
             if (frontmatter && 'permlink' in frontmatter) {
+              published = true;
               const { permlink, title, url } = frontmatter;
               if (url) {
                 replaceWith(`[${title || prettyName}](${url})`);
@@ -343,6 +354,10 @@ export class Publisher {
               // 내부 파일 링크가 tistoryPostUrl이 없는 경우 prettyName만 표시한다.
               replaceWith(prettyName);
             }
+          }
+          if (hints) {
+            const name = linkedFileName;
+            addLinkHint(hints, { text, mask, index, target, name, file: linkedFile, published });
           }
         } catch (err) {
           console.error(err);

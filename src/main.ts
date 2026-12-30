@@ -400,6 +400,7 @@ export default class SteemitPlugin extends Plugin {
           void this.publishAndUpdate(client, post, postOptions, file, existing);
         },
         warnings: publisher.warnings,
+        hints: publisher.hints,
         images: publisher.images,
         readNote: () => this.readNote(file),
         path: file.path,

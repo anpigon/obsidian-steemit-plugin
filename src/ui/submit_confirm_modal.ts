@@ -21,6 +21,7 @@ import {
 } from '../helpers/beneficiaries';
 import { RewardTypeOptions } from '../helpers/constants';
 import { bodyWithImages, ListedImage, PostImages } from '../helpers/images';
+import type { LinkHints } from '../helpers/link-hints';
 import {
   isRecordOf,
   MyCommunity,
@@ -38,6 +39,15 @@ const categoryLabel = (category: string) =>
 const LOOKUP_DELAY = 400;
 const LOOKUP_TIMEOUT = 15 * 1000;
 const SPLIT_NOTE = 'of the author rewards (curators are paid first).';
+// A query result can hold hundreds of links.
+const MAX_HINT_NAMES = 10;
+const LINK_HINTS: [keyof LinkHints, string][] = [
+  ['notPublished', 'Not published yet, so links to these notes become plain text:'],
+  ['notFound', 'Not found, so these links become plain text:'],
+  ['headings', 'Links to headings of this note become plain text:'],
+  ['embeds', 'The content of these embedded notes is not published:'],
+  ['files', 'Steemit cannot show these files. Their links and embeds stay as written:'],
+];
 
 async function withTimeout<T>(promise: Promise<T>): Promise<T> {
   let timer: number | undefined;
@@ -88,6 +98,8 @@ export interface PublishOptions {
     existing?: SteemitContent,
   ) => void;
   warnings?: string[];
+  /** What the post loses of the links in the note. */
+  hints?: LinkHints;
   images?: PostImages;
   /** The text of the note at this moment. Needed when there are images. */
   readNote?: () => Promise<string>;
@@ -841,6 +853,20 @@ export class SubmitConfirmModal extends Modal {
     });
   }
 
+  private showLinkHints(contentEl: HTMLElement) {
+    const { hints } = this.options;
+    for (const [group, text] of LINK_HINTS) {
+      const names = hints?.[group];
+      if (!names?.length) continue;
+      const el = contentEl.createDiv({ cls: 'steem-plugin__links' });
+      el.createEl('p', { text });
+      const list = el.createEl('ul');
+      for (const name of names.slice(0, MAX_HINT_NAMES)) list.createEl('li', { text: name });
+      const more = names.length - MAX_HINT_NAMES;
+      if (more > 0) el.createEl('p', { text: `and ${more} more` });
+    }
+  }
+
   private createUI(contentEl: HTMLElement) {
     showWarnings(contentEl, this.options.warnings ?? []);
 
@@ -902,6 +928,7 @@ export class SubmitConfirmModal extends Modal {
     this.createBeneficiaries(contentEl);
 
     if (this.options.images) this.createImages(contentEl, this.options.images);
+    this.showLinkHints(contentEl);
 
     this.statusEl = contentEl.createDiv({
       cls: 'steem-plugin__status',
