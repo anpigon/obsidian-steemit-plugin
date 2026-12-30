@@ -53,7 +53,7 @@ The publish window shows the account that will publish, and you can choose anoth
 
 If the account of the note is not in your settings, or has no usable key on this device, the window says so and cannot publish until you choose another account. If you choose an account other than that of the note, the window warns you: this creates or changes a post of the chosen account, and the post of the other account stays as it is. Afterwards the note belongs to the account that published it. If the account is removed or its key changes while the window is open, nothing is sent. The same applies when the account or the `steemit-record` of the note changes, for example because the note was published on another device and synced. Then close the window and run the command again.
 
-A link to another note that has a `permlink` but no `url` points to the account of that note, or to the default account if that is unknown.
+A link to another note that has a `permlink` but no `url` points to the account of that note, or to the default account if that is unknown. The publish window lists the links that become plain text, the embedded notes whose content is not published, and the links to other files, also images that are not embedded, which are not published. These are hints and do not stop publishing. This covers links written with double brackets, `[[...]]`. Markdown links to files, such as `[text](paper.pdf)`, are not checked.
 
 The list of accounts is in `data.json`, so it can be synced, but the keys are not. An account can say "No key on this device" until you enter its key there.
 

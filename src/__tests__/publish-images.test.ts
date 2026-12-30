@@ -223,7 +223,11 @@ async function setup(body: string, files: Record<string, string | Uint8Array> = 
     },
     setBody: (text: string) => (body = text),
     text: () => windows[0].contentEl.textContent ?? '',
-    items: () => Array.from(windows[0].contentEl.querySelectorAll('li'), li => li.textContent),
+    items: () =>
+      Array.from(
+        windows[0].contentEl.querySelectorAll('div:not(.steem-plugin__links) > ul > li'),
+        li => li.textContent,
+      ),
     button: () => el<HTMLButtonElement>('.mod-cta').textContent,
     /** Opens the preview, reads both views and closes it. */
     preview: async () => {

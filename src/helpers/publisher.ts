@@ -21,6 +21,7 @@ import {
   namesFile,
   PostImages,
 } from './images';
+import { linkHinter, LinkHints, noLinkHints } from './link-hints';
 import { SteemitPost } from '../types';
 
 type DataviewResult =
@@ -95,6 +96,8 @@ export class Publisher {
   warnings: string[] = [];
   /** The images of the generated post, whose own text still has the embeds. */
   images: PostImages = { parts: [], listed: [], skipped: [] };
+  /** The links and embeds of the post that lose something. */
+  hints: LinkHints = noLinkHints();
 
   constructor(private readonly plugin: SteemitPlugin) {}
 
@@ -120,7 +123,8 @@ export class Publisher {
     const { text: converted, mask } = convertCalloutsAndHighlights(body, masked);
     body = converted;
     this.images = await this.findImages(body, file, mask);
-    body = await this.renderLinksToFullPath(body, file, mask);
+    this.hints = noLinkHints();
+    body = await this.renderLinksToFullPath(body, file, mask, this.hints);
 
     const text = (key: string) => {
       const value = frontMatter?.[key] as string | number | string[] | null | undefined;
@@ -286,7 +290,12 @@ export class Publisher {
   }
 
   /** Leaves code as it is. `mask` is what `maskCode` gives for the text. */
-  async renderLinksToFullPath(text: string, file: TFile, mask = maskCode(text)): Promise<string> {
+  async renderLinksToFullPath(
+    text: string,
+    file: TFile,
+    mask = maskCode(text),
+    hints?: LinkHints,
+  ): Promise<string> {
     let result = '';
     let position = 0;
 
@@ -296,6 +305,7 @@ export class Publisher {
       mask[index] === CODE ? CODE : char,
     );
     const linkedFileMatches = [...visible.matchAll(linkedFileRegex)];
+    const addHint = hints && linkHinter(hints, text, mask);
 
     if (linkedFileMatches.length) {
       for (const { index, 0: match } of linkedFileMatches) {
@@ -328,10 +338,13 @@ export class Publisher {
             // 내부 파일 링크가 없는 경우 prettyName만 표시한다.
             replaceWith(prettyName);
           }
+          let published = false;
           if (linkedFile?.extension === 'md') {
             const frontmatter = this.plugin.app.metadataCache.getFileCache(linkedFile)?.frontmatter;
-            if (frontmatter && 'permlink' in frontmatter) {
-              const { permlink, title, url } = frontmatter;
+            const { permlink, title, url } = frontmatter ?? {};
+            // A note template can leave `permlink` empty, and such a note is not published.
+            if (frontmatter && 'permlink' in frontmatter && (url || (permlink ?? '') !== '')) {
+              published = true;
               if (url) {
                 replaceWith(`[${title || prettyName}](${url})`);
               } else {
@@ -344,6 +357,7 @@ export class Publisher {
               replaceWith(prettyName);
             }
           }
+          addHint?.({ index, target, name: linkedFileName, file: linkedFile, published });
         } catch (err) {
           console.error(err);
           continue;

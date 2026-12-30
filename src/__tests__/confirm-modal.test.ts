@@ -1382,3 +1382,30 @@ describe('beneficiaries', () => {
     window.modal.contentEl.remove();
   });
 });
+
+describe('SubmitConfirmModal hints about lost links', () => {
+  const hints = {
+    notPublished: ['<b>Draft</b>'],
+    notFound: Array.from({ length: 12 }, (_, i) => `n${i}`),
+    headings: [],
+    embeds: [],
+    files: [],
+  };
+
+  it('lists each group with 10 names at most, as text', async () => {
+    const { modal, button } = await open(null, { options: { hints } });
+    const groups = modal.contentEl.querySelectorAll('.steem-plugin__links');
+    expect(groups).toHaveLength(2);
+    expect(groups[0].querySelector('li')?.textContent).toBe('<b>Draft</b>');
+    expect(groups[0].querySelector('b')).toBeNull();
+    expect(groups[1].querySelectorAll('li')).toHaveLength(10);
+    expect(groups[1].textContent).toContain('and 2 more');
+    expect(button().textContent).toBe('Publish');
+  });
+
+  it('shows nothing when there is nothing to say', async () => {
+    const empty = { notPublished: [], notFound: [], headings: [], embeds: [], files: [] };
+    const { modal } = await open(null, { options: { hints: empty } });
+    expect(modal.contentEl.querySelector('.steem-plugin__links')).toBeNull();
+  });
+});
