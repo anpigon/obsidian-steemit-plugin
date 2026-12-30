@@ -83,6 +83,15 @@ Steem can pay part of the author rewards of a post to other accounts, its benefi
 - **Rendered** shows the post with Obsidian's renderer, with the images of your vault in place of those that are not uploaded yet. Steemit can show it differently. **Images from the web are loaded when you select Rendered**, as they are when you read the note, also those that were uploaded to steemitimages.com before.
 - Nothing in the post is run: queries and scripts of other plugins, diagrams and formulas are shown as plain text, and so are embedded notes and pages.
 
+## Callouts and highlights
+
+Steemit does not know callouts and `==highlights==`, so the plugin writes them as Markdown that it does. Your note is not changed, and **Preview** shows the result.
+
+- A callout is published as a quote with its title in bold on a line of its own. A callout without a title gets the name of its type, such as `Warning`. The fold sign (`+` or `-`) is left out, and the whole content is published.
+- A highlight such as `==text==` is published in bold, because Steemit removes highlights.
+
+Only what Obsidian shows as a callout or a highlight is changed. Code, link addresses, HTML attributes and formulas stay as written, and so does `a == b`. In unusual cases, such as a highlight next to HTML or a formula that is not closed, the plugin can leave the characters as they are.
+
 ## Images
 
 Images that a note shows from the vault, such as `![[photo.png]]` or `![My cat](folder/photo.png)`, are uploaded when you publish, and the post gets their addresses. The note keeps its embeds. PNG, JPEG, GIF and WebP images are uploaded.
