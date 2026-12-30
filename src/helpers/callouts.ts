@@ -276,6 +276,8 @@ function findRawLines(lines: Line[], mask: string) {
   let openedIn = 0;
   /** The first line of the deepest quote since the last empty line. */
   let quote: Line | undefined;
+  /** For each depth of quotes, where indented code was last read to, and with what indent. */
+  const indentedCode = new Map<number, { end: number; indent: number }>();
   for (const [index, line] of lines.entries()) {
     const rest = contentOf(line);
     if (!line.text.trim()) quote = undefined;
@@ -293,11 +295,19 @@ function findRawLines(lines: Line[], mask: string) {
     }
     if (line.codeIndent !== undefined) {
       raw.add(index);
-      for (let next = index + 1; next < lines.length; next++) {
+      let next = index + 1;
+      const last = indentedCode.get(line.depth);
+      if (last && index < last.end) {
+        // With at least the same indent, this code ends where that one does, or before.
+        if (line.codeIndent >= last.indent) continue;
+        next = last.end;
+      }
+      for (; next < lines.length; next++) {
         const { text } = unquote(lines[next].text, line.depth);
         if (text.trim() && widthOf(text) < line.codeIndent) break;
         raw.add(next);
       }
+      indentedCode.set(line.depth, { end: next, indent: line.codeIndent });
       continue;
     }
     if (until !== undefined) {
@@ -462,7 +472,9 @@ function calloutEdits(lines: Line[], callout: Callout): Edit[] {
   const numbered = /^[ \t>]*\d+[.)][ \t]/;
   const delimiter = lines[index + 2] && contentOf(lines[index + 2]);
   const table = contentOf(next).includes('|') && !!delimiter && DELIMITER_ROW.test(delimiter);
-  for (const row of lines.slice(index + 2)) {
+  // Not a slice, which would copy all the lines that follow for each callout.
+  for (let at = index + 2; at < lines.length; at++) {
+    const row = lines[at];
     if (!contentOf(row).trim() || row.depth >= line.depth || endsQuote(row)) break;
     if (!table && !(numbered.test(next.text) && numbered.test(row.text))) break;
     quote(row);

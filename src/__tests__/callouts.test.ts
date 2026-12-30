@@ -375,6 +375,16 @@ describe('many empty lines in a fence of a list', () => {
   });
 });
 
+describe('many lines of indented code', () => {
+  it.each(['      x\n\n', '>     x\n>\n'])('are read in linear time: %j', unit => {
+    const text = unit.repeat(8000);
+    const mask = maskCode(text);
+    const start = Date.now();
+    convertCalloutsAndHighlights(text, mask);
+    expect(Date.now() - start).toBeLessThan(500);
+  });
+});
+
 describe('a link address with brackets', () => {
   it.each([
     '[x](https://e.com/(a(b)==c==d))',
