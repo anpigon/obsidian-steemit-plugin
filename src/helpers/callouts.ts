@@ -25,13 +25,26 @@ interface Line {
   listed: boolean;
   /** Indented too far to be a quote. */
   indented: boolean;
+  /** Set for a list item that starts with indented code: how far its further lines are indented. */
+  codeIndent?: number;
+  /** Starts a block of `$$`. */
+  math?: boolean;
 }
 
-const BULLET = /^(?:[-*+]|\d{1,9}[.)])(?:[ \t]{1,4}(?=[^ \t])|[ \t]*$)/;
-const TASK = /^\[.\][ \t]+/;
+// Up to four spaces or one tab follow a list marker or a task box. More of them make code.
+const BULLET = /^(?:[-*+]|\d{1,9}[.)])(?:(?: {1,4}|\t)(?=[^ \t])|[ \t]*$)/;
+const CODE_ITEM = /^(?:[-*+]|\d{1,9}[.)])[ \t]+(?=[^ \t])/;
+const TASK = /^\[.\](?: {1,4}|\t)(?=[^ \t])/;
+const CODE_TASK = /^\[.\][ \t]+(?=[^ \t])/;
+const QUOTE_MARK = /^[ \t]*>[ ]?/;
+// What HTML that ends a quote starts with, besides the names in `HTML_BLOCK`.
+const HTML_START = /^<(?:!--|\?|![a-z]|(?:script|pre|style|textarea)(?=[\s>]|$))/i;
 const HEADING = /^#{1,6}(?:[ \t]|$)/;
 const RULE = /^(?:([-*_])(?:[ \t]*\1){2,}|=+|-+)[ \t]*$/;
 const FENCE = /^(?:`{3}|~{3})/;
+// Ends a list even without an empty line before it.
+const BLOCK_START = /^(?:#{1,6}(?:[ \t]|$)|`{3}|~{3}|>|(?:[-*_])(?:[ \t]*[-*_]){2,}[ \t]*$)/;
+const FENCE_OPEN = /^(?:`{3,}(?=[^`]*$)|~{3,})/;
 const CALLOUT = /^\[!([^[\]|]*)(?:\|[^\]]*)?\][+-]?(?=[ \t]|$)/;
 const DELIMITER_ROW = /^\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
 // Lines that start HTML which goes on to a blank line, or to its end.
@@ -41,13 +54,25 @@ const LONE_TAG = /^<\/?[a-z][a-z0-9-]*(?:\s[^<>]*)?\/?>[ \t]*$/i;
 const RAW_HTML = /^<(script|pre|style|textarea)(?=[\s>]|$)/i;
 // Indented as far as code, after the quote marks.
 const DEEP = /^(?: {0,3}>[ ]?)*(?: {4}| {0,3}\t)/;
+
+/**
+ * Whether a line after a title is indented as far as code. Where the callout is in a list, that
+ * counts from the text of the list item.
+ */
+function isDeep(next: Line, title: Line) {
+  if (!DEEP.test(next.text)) return false;
+  return !title.newItem || widthOf(next.text) >= title.text.indexOf('>') + 4;
+}
 const VOID_TAGS = /^(?:area|base|br|col|embed|hr|img|input|link|meta|source|track|wbr)$/i;
 
 function parseLines(text: string) {
   const lines: Line[] = [];
-  /** The columns of the text of the open list items. */
-  let columns: number[] = [];
+  /** The columns of the text of the open list items, for each depth of quotes. */
+  const listColumns = new Map<number, number[]>();
+  /** How far the text of the last item is indented, where a further line of it is indented less. */
+  const lowered = new Map<number, number>();
   let start = 0;
+  let blank = true;
   for (const raw of text.split(/(?<=\n)/)) {
     const line = /\r?\n$/.exec(raw)?.[0] ?? '';
     const body = raw.slice(0, raw.length - line.length);
@@ -57,6 +82,8 @@ function parseLines(text: string) {
     let marker = false;
     let listed = false;
     let indented = false;
+    let codeIndent: number | undefined;
+    let columns = listColumns.get(0) ?? [];
     for (;;) {
       const space = /^[ \t]*/.exec(body.slice(position))?.[0] ?? '';
       const rest = body.slice(position + space.length);
@@ -69,26 +96,56 @@ function parseLines(text: string) {
           break;
         }
         depth++;
+        columns = listColumns.get(depth) ?? [];
         newItem ||= marker;
         listed = false;
         position += space.length + 1;
         if (body[position] === ' ') position++;
         continue;
       }
-      const item = BULLET.exec(rest);
-      if (item && !RULE.test(rest)) {
-        if (!depth) {
-          columns = columns.filter(column => column <= width);
-          columns.push(width + item[0].length);
+      const item = RULE.test(rest) ? null : BULLET.exec(rest);
+      const code = item || RULE.test(rest) ? null : CODE_ITEM.exec(rest);
+      if (item ?? code) {
+        const length = item
+          ? item[0].length
+          : (/^(?:[-*+]|\d+[.)])/.exec(rest)?.[0].length ?? 0) + 1;
+        // A number other than 1 does not start a list in a paragraph.
+        if (blank || columns.length || !/^(?!1[.)])\d/.test(rest)) {
+          columns = [...columns.filter(column => column <= width), width + length];
+          listColumns.set(depth, columns);
+          lowered.delete(depth);
         }
         marker = true;
         listed = true;
-        position += space.length + item[0].length;
-        position += TASK.exec(body.slice(position))?.[0].length ?? 0;
+        position += space.length + length;
+        const task = TASK.exec(body.slice(position));
+        if (code || (!task && CODE_TASK.test(body.slice(position)))) {
+          // Obsidian counts at least four for a numbered item.
+          codeIndent = width + (/^\d/.test(rest) ? Math.max(length, 4) : length) + 4;
+          break;
+        }
+        position += task?.[0].length ?? 0;
         continue;
       }
-      // Text that is not indented ends the lists, after a blank line at the latest.
-      if (!depth && !marker && rest && !width) columns = [];
+      // The further paragraphs of a footnote are indented like those of a list item.
+      if (!marker && !width && /^\[\^[^\]]+\]:/.test(rest)) listColumns.set(depth, (columns = [4]));
+      else if (!marker && rest && !width && (blank || BLOCK_START.test(rest))) {
+        listColumns.set(depth, []);
+      }
+      if (!marker && rest && width) {
+        const column = columns.filter(value => value <= width).at(-1);
+        // After an empty line, this is code four to the right of the list item that it is in. Four
+        // spaces are code as well where they are too few to stay in the list.
+        const outside = columns.length ? width === 4 : width >= 4;
+        const counted = Math.min(column ?? 0, lowered.get(depth) ?? Infinity);
+        if (blank && (column === undefined ? outside : width >= counted + 4)) codeIndent = width;
+        // A paragraph after an empty line ends the items whose text it does not reach.
+        if (blank) listColumns.set(depth, columns.filter(value => value <= width));
+        // Obsidian counts from a further line of an item that is indented less than its text.
+        if (!blank && width > 0 && width < (columns.at(-1) ?? 0)) {
+          lowered.set(depth, Math.min(width, lowered.get(depth) ?? width));
+        }
+      }
       // One space after a quote mark is a part of the mark. More of them belong to the content.
       if (!depth || listed) position += space.length;
       break;
@@ -102,8 +159,34 @@ function parseLines(text: string) {
       newItem,
       listed,
       indented,
+      codeIndent,
     });
     start += raw.length;
+    blank = !body.slice(position).trim();
+  }
+  // A `$$` that is not closed in its line starts a block, unless it is the last line of its quote.
+  /** The index of the next line with text after each line. */
+  const following: number[] = [];
+  for (let index = lines.length - 1, next = lines.length; index >= 0; index--) {
+    following[index] = next;
+    if (lines[index].text.trim()) next = index;
+  }
+  // Whether a list item is before the line with no empty line in between.
+  let inList = false;
+  for (const [index, line] of lines.entries()) {
+    const rest = contentOf(line).trim();
+    inList = !!rest && (inList || line.listed || line.newItem);
+    if (!rest.startsWith('$$') || rest.slice(2).includes('$$')) continue;
+    const next = lines[index + 1];
+    let goesOn = next ? next.depth >= line.depth : !!line.eol && !line.depth;
+    if (inList) {
+      // At the end of a list the line is text. The list goes on with a line of the same item, or
+      // after empty lines with a further item or with indented text.
+      const later = lines[following[index]];
+      const item = !!later && (later.listed || later.newItem);
+      goesOn = !!later && (later === next ? !item : item || /^[ \t]/.test(later.text));
+    }
+    line.math = rest === '$$' || goesOn;
   }
   return lines;
 }
@@ -118,24 +201,105 @@ function endsQuote(line: Line) {
     HEADING.test(rest) ||
     (RULE.test(rest) && !rest.startsWith('=')) ||
     FENCE.test(rest) ||
+    HTML_START.test(rest) ||
+    HTML_BLOCK.test(rest) ||
+    !!line.math ||
     (line.listed && first.test(line.text.slice(line.text.search(/[^ \t>]/))))
   );
 }
 
-/** The lines of `$$` formulas and of HTML, where markdown is not read. */
+interface Fence {
+  marker: string;
+  /** How many quote marks the line that opens it has. */
+  depth: number;
+  /** How far its content is indented after them. */
+  indent: number;
+  /** The next line with text after the empty lines that are being passed. */
+  next?: number;
+}
+
+/** A line without up to `depth` quote marks, and how many of them it has. */
+function unquote(text: string, depth: number) {
+  let count = 0;
+  for (; count < depth && QUOTE_MARK.test(text); count++) text = text.replace(QUOTE_MARK, '');
+  return { text, count };
+}
+
+const widthOf = (text: string) => {
+  let width = 0;
+  for (const char of /^[ \t]*/.exec(text)?.[0] ?? '') width += char === '\t' ? 4 - (width % 4) : 1;
+  return width;
+};
+
+/** Whether the line is code of the fence, and whether the fence goes on after it. */
+function inFence(lines: Line[], index: number, fence: Fence) {
+  const { marker, depth, indent } = fence;
+  const line = lines[index];
+  const { text, count } = unquote(line.text, depth);
+  if (!text.trim()) {
+    if (count < depth) return { code: false, open: false };
+    if (!indent) return { code: true, open: true };
+    // A list ends where the text after empty lines is not indented into it.
+    let next = Math.max(fence.next ?? 0, index + 1);
+    while (next < lines.length && !unquote(lines[next].text, depth).text.trim()) next++;
+    fence.next = next;
+    const goesOn = next < lines.length && widthOf(unquote(lines[next].text, depth).text) >= indent;
+    return { code: goesOn, open: goesOn };
+  }
+  // Obsidian takes lines without the marks or the indent into the code, unless they start a block.
+  if (count < depth || widthOf(text) < indent) {
+    // What follows further quote marks starts no block here.
+    // In a list, the next item ends it, whatever its number.
+    const nextItem = !!indent && (line.listed || line.newItem) && widthOf(text) < indent;
+    const ends = nextItem || (line.depth <= depth && endsQuote(line));
+    return { code: !ends, open: !ends };
+  }
+  const closing = text.trim();
+  const closes =
+    widthOf(text) <= indent + 3 &&
+    closing.startsWith(marker) &&
+    closing === marker[0].repeat(closing.length);
+  return { code: true, open: !closes };
+}
+
+/**
+ * The lines of code blocks, `$$` formulas and HTML, where markdown is not read. `code` has those
+ * of a fence after the line that opens it.
+ */
 function findRawLines(lines: Line[], mask: string) {
   const raw = new Set<number>();
+  const code = new Set<number>();
+  let fence: Fence | undefined;
   /** What ends the open block. An empty string stands for a blank line. */
   let until: string | RegExp | undefined;
   /** The quote depth of the line that opened the block. */
   let openedIn = 0;
-  /** The deepest quote since the last empty line. */
-  let quoted = 0;
+  /** The first line of the deepest quote since the last empty line. */
+  let quote: Line | undefined;
   for (const [index, line] of lines.entries()) {
     const rest = contentOf(line);
-    quoted = line.text.trim() ? Math.max(quoted, line.depth) : 0;
+    if (!line.text.trim()) quote = undefined;
+    else if (line.depth > (quote?.depth ?? 0)) quote = line;
     // Obsidian can end a quote with a deeply indented line, and show it as code.
-    if (line.depth < quoted && DEEP.test(line.text)) raw.add(index);
+    if (quote && line.depth < quote.depth && isDeep(line, quote)) raw.add(index);
+    if (fence) {
+      const state = inFence(lines, index, fence);
+      if (!state.open) fence = undefined;
+      if (state.code) {
+        raw.add(index);
+        code.add(index);
+        continue;
+      }
+    }
+    if (line.codeIndent !== undefined) {
+      raw.add(index);
+      for (let next = index + 1; next < lines.length; next++) {
+        const { text } = unquote(lines[next].text, line.depth);
+        if (text.trim() && widthOf(text) < line.codeIndent) break;
+        raw.add(next);
+      }
+      continue;
+    }
     if (until !== undefined) {
       if (until === '') {
         // An empty list item or quote of another depth does not end it.
@@ -147,36 +311,40 @@ function findRawLines(lines: Line[], mask: string) {
       }
       continue;
     }
-    // Obsidian takes lines without the marks or the indent into a fence of a quote or a list.
-    const fence = FENCE.exec(rest.trimStart())?.[0];
-    if (fence && (line.depth || line.listed || /^[ \t]/.test(line.text))) {
-      for (let next = index + 1; next < lines.length && lines[next].text.trim(); next++) {
-        raw.add(next);
-        if (contentOf(lines[next]).trimStart().startsWith(fence)) break;
-      }
+    // HTML can start after up to three spaces.
+    const html = widthOf(rest) < 4 ? rest.trimStart() : rest;
+    const marker = FENCE_OPEN.exec(rest.trimStart())?.[0];
+    if (marker) {
+      let column = 0;
+      for (let i = 0; i < line.depth; i++) column = line.text.indexOf('>', column) + 1;
+      if (line.depth && line.text[column] === ' ') column++;
+      const before = line.text.slice(column, line.text.length - rest.trimStart().length);
+      fence = { marker, depth: line.depth, indent: widthOf(before.replace(/[^ \t]/g, ' ')) };
+      raw.add(index);
       continue;
     }
     if (mask[line.start + line.content] === CODE) continue;
-    if (rest.startsWith('$$')) {
+    // A line that only starts with `$$` is text, and a formula within it is found later.
+    if (line.math || (rest.startsWith('$$') && rest.trimEnd().slice(2).endsWith('$$'))) {
       raw.add(index);
-      if (!rest.slice(2).includes('$$')) until = '$$';
-    } else if (rest.startsWith('<!--')) {
+      if (line.math) until = '$$';
+    } else if (html.startsWith('<!--')) {
       raw.add(index);
-      if (!rest.includes('-->')) until = '-->';
-    } else if (RAW_HTML.test(rest)) {
+      if (!html.includes('-->')) until = '-->';
+    } else if (RAW_HTML.test(html)) {
       raw.add(index);
-      const end = new RegExp(`</${RAW_HTML.exec(rest)?.[1]}>`, 'i');
-      if (!end.test(rest)) until = end;
+      const end = new RegExp(`</${RAW_HTML.exec(html)?.[1]}>`, 'i');
+      if (!end.test(html)) until = end;
     } else if (
-      HTML_BLOCK.test(rest) ||
-      (LONE_TAG.test(rest) && (line.listed || !lines[index - 1]?.text.slice(line.content).trim()))
+      HTML_BLOCK.test(html) ||
+      (LONE_TAG.test(html) && (line.listed || !lines[index - 1]?.text.slice(line.content).trim()))
     ) {
       raw.add(index);
       until = '';
       openedIn = line.depth;
     }
   }
-  return raw;
+  return { raw, code };
 }
 
 interface Callout {
@@ -189,12 +357,14 @@ interface Callout {
   type: string;
 }
 
-function findCallouts(lines: Line[], mask: string, raw: Set<number>) {
+function findCallouts(lines: Line[], mask: string, raw: Set<number>, code: Set<number>) {
   const callouts: Callout[] = [];
   /** How many quotes are open. */
   let open = 0;
   for (const [index, line] of lines.entries()) {
     const rest = contentOf(line);
+    // Quote marks in code open no quote.
+    if (code.has(index)) continue;
     if (!rest.trim()) {
       open = line.depth;
       continue;
@@ -222,7 +392,7 @@ function findCallouts(lines: Line[], mask: string, raw: Set<number>) {
     if (written.includes('<!--') && !written.includes('-->')) continue;
     callouts.push({ index, bracket, title, type });
     // The title is a block of its own, so that an indented line after it is code in Obsidian.
-    for (let next = index + 1; next < lines.length && DEEP.test(lines[next].text); next++) {
+    for (let next = index + 1; next < lines.length && isDeep(lines[next], line); next++) {
       raw.add(next);
     }
   }
@@ -266,18 +436,37 @@ function calloutEdits(lines: Line[], callout: Callout): Edit[] {
   const next = lines[index + 1];
   if (!next || !contentOf(next).trim()) return edits;
   const inside = next.depth >= line.depth && !next.newItem;
-  const lazy = !inside && !next.newItem && !endsQuote(next);
+  // A list marker ends the list that the callout is in, and the callout with it.
+  const lazy = !inside && !next.newItem && !(line.newItem && next.listed) && !endsQuote(next);
+  const after = line.start + line.text.length + line.eol.length;
+  // Steemit would take a formula block into the quote, but Obsidian shows it after the quote.
+  if (!inside && next.math) edits.push({ start: after, end: after, insert: line.eol });
   // A deeply indented line outside the quote is code, which gets no marks.
-  if (!inside && (!lazy || DEEP.test(next.text))) return edits;
+  if (!inside && (!lazy || isDeep(next, line))) return edits;
 
   // The same quote marks, with spaces in place of list markers.
   const prefix = line.text
     .slice(0, bracket)
     .replace(/(?:[-*+]|\d+[.)])(?=[ \t])/g, marker => ' '.repeat(marker.length))
     .replace(/\[.\]/g, '');
-  const after = line.start + line.text.length + line.eol.length;
   edits.push({ start: after, end: after, insert: `${prefix.trimEnd()}${line.eol}` });
-  if (lazy) edits.push({ start: after, end: after + next.content, insert: prefix });
+  if (!lazy) return edits;
+
+  // Puts the marks before a line, in place of those that it has.
+  const quote = (row: Line) => {
+    const marks = /^(?:[ \t]*>[ ]?)*[ \t]*/.exec(row.text)?.[0].length ?? 0;
+    edits.push({ start: row.start, end: row.start + marks, insert: prefix });
+  };
+  quote(next);
+  // The rows of a table and further numbered items go on in the quote one by one.
+  const numbered = /^[ \t>]*\d+[.)][ \t]/;
+  const delimiter = lines[index + 2] && contentOf(lines[index + 2]);
+  const table = contentOf(next).includes('|') && !!delimiter && DELIMITER_ROW.test(delimiter);
+  for (const row of lines.slice(index + 2)) {
+    if (!contentOf(row).trim() || row.depth >= line.depth || endsQuote(row)) break;
+    if (!table && !(numbered.test(next.text) && numbered.test(row.text))) break;
+    quote(row);
+  }
   return edits;
 }
 
@@ -352,6 +541,57 @@ function findSegments(
   return segments;
 }
 
+/** The `)` of each `(` that has one. Those in a title or in `<>` do not count. */
+function matchParentheses(text: string) {
+  const closing = new Map<number, number>();
+  const open: number[] = [];
+  let lineEnd = -1;
+  for (let at = 0; at < text.length; at++) {
+    const char = text[at];
+    if (char === '(') open.push(at);
+    else if (char === ')') {
+      const from = open.pop();
+      if (from !== undefined) closing.set(from, at);
+    } else if (char === '\n') {
+      // A destination can start on the next line, but it does not go on to another one.
+      if (!/\]\(\r?$/.test(text.slice(Math.max(0, at - 3), at))) open.length = 0;
+    } else if (open.length) {
+      const quoted = (char === '"' || char === "'") && /\s/.test(text[at - 1]);
+      const angled = char === '<' && text[at - 1] === '(';
+      if (!quoted && !angled) continue;
+      if (lineEnd < at) lineEnd = (text.indexOf('\n', at) + 1 || text.length + 1) - 1;
+      const end = text.indexOf(angled ? '>' : char, at + 1);
+      if (end >= 0 && end < lineEnd) at = end;
+    }
+  }
+  return closing;
+}
+
+/**
+ * Hides wikilinks and embeds with their labels, images, and the destinations of links. It goes
+ * through the text once, so that many marks that are never closed take no longer.
+ */
+function hideLinks(text: string, hide: (start: number, end: number) => void) {
+  const closing = matchParentheses(text);
+  let wikilink: number | undefined;
+  let image: number | undefined;
+  for (const match of text.matchAll(/!?\[\[|!\[|\]|\n/g)) {
+    const [token] = match;
+    const at = match.index;
+    if (token === '\n') {
+      wikilink = image = undefined;
+    } else if (token === ']') {
+      if (wikilink !== undefined && text[at + 1] === ']') hide(wikilink, at + 2);
+      const end = text[at + 1] === '(' ? closing.get(at + 1) : undefined;
+      if (end !== undefined) hide(image ?? at, end + 1);
+      wikilink = image = undefined;
+    } else {
+      if (token.endsWith('[[')) wikilink ??= at;
+      if (token.startsWith('!')) image ??= at;
+    }
+  }
+}
+
 const HIDDEN = 1;
 const CLOSES_ONLY = 2;
 
@@ -373,16 +613,17 @@ function hideTargets(text: string, mask: string, lines: Line[]) {
   const hideAll = (pattern: RegExp) => {
     for (const match of seen.matchAll(pattern)) hide(match.index, match.index + match[0].length);
   };
-  hideAll(/<!--[\s\S]*?-->/g);
+  for (let from = seen.indexOf('<!--'); from >= 0;) {
+    const to = seen.indexOf('-->', from + 4);
+    if (to < 0) break;
+    hide(from, to + 3);
+    from = seen.indexOf('<!--', to + 3);
+  }
   hideAll(
     /<\/?[a-z][a-z0-9-]*(?:\s+[^\s"'=<>`/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*\s*\/?>/gi,
   );
   hideAll(/<[a-z][a-z0-9+.-]+:[^<>\s]*>/gi);
-  // Wikilinks and embeds, with their labels.
-  hideAll(/!?\[\[[^\]\n]*\]\]/g);
-  // Images, and the destinations of links.
-  hideAll(/!\[[^\]\n]*\]\((?:[^()\n]|\([^()\n]*\))*\)/g);
-  hideAll(/\]\((?:<[^<>\n]*>|(?:[^()\n]|\([^()\n]*\))*)\)/g);
+  hideLinks(seen, hide);
   hideAll(/\[\^[^\]\n]*\]|\^\[/g);
   // Labels of references, which have to stay the same as in their definitions.
   const labels = new Set(
@@ -446,7 +687,8 @@ function highlightEdits(view: string, hidden: Uint8Array, [start, end]: [number,
   const text = view.slice(start, end);
   // A paragraph goes on in lines without quote marks, and so does a code span in Obsidian.
   const code = new Uint8Array(text.length);
-  for (const match of text.matchAll(/(?<![\\`])(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/g)) {
+  // Obsidian also opens one with a part of a run of backticks that has no partner as a whole.
+  for (const match of text.matchAll(/(?<!\\)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/g)) {
     code.fill(HIDDEN, match.index, match.index + match[0].length);
   }
   const flags = (at: number) =>
@@ -483,8 +725,8 @@ function highlightEdits(view: string, hidden: Uint8Array, [start, end]: [number,
  */
 export function convertCalloutsAndHighlights(text: string, mask = maskCode(text)) {
   const lines = parseLines(text);
-  const raw = findRawLines(lines, mask);
-  const callouts = findCallouts(lines, mask, raw);
+  const { raw, code } = findRawLines(lines, mask);
+  const callouts = findCallouts(lines, mask, raw, code);
   const titles = new Map(callouts.map(callout => [callout.index, callout.title]));
   const { view, hidden } = hideTargets(text, mask, lines);
   const edits = [

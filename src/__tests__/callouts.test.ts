@@ -171,6 +171,230 @@ describe('shapes where Obsidian differs from a plain reading', () => {
   });
 });
 
+describe('a list marker before indented code', () => {
+  it.each([
+    '-     ==a==',
+    '1.      ==a==',
+    '10)     ==a==',
+    '- \t==a==',
+    '-\t\t==a==',
+    '- [ ]     ==a==',
+    '> -     ==a==',
+    '-     - ==a==',
+    '-     > ==a==',
+    '-     ==a==\n      ==b==',
+    '- a\n\n-     ==a==\n\n      ==b==',
+  ])('leaves %j as it is', text => {
+    expect(convert(text)).toBe(text);
+  });
+
+  it.each([
+    ['-    ==a==', '-    <b>a</b>'],
+    ['-\t==a==', '-\t<b>a</b>'],
+    ['1.    ==a==', '1.    <b>a</b>'],
+    ['-     x\n  ==a==', '-     x\n  <b>a</b>'],
+  ])('writes %j in bold', (text, expected) => {
+    expect(convert(text)).toBe(expected);
+  });
+});
+
+describe('indented text after a list', () => {
+  it('is code where it leaves the list', () => {
+    expect(convert('1.    ==a==\n\n    ==b==\n    ==c==')).toBe(
+      '1.    <b>a</b>\n\n    ==b==\n    ==c==',
+    );
+    expect(convert('10)  x\n\n    ==b==\n\n==c==')).toBe('10)  x\n\n    ==b==\n\n<b>c</b>');
+  });
+
+  it('is code after a list item whose further lines are indented less', () => {
+    for (const text of ['*   x\n  y\n\n      ==c==', '10)  x\n    a\n\n        ==c==']) {
+      expect(convert(text)).toBe(text);
+    }
+  });
+
+  it('is code outside the list also after a line that is indented less', () => {
+    const text = '1.   x\r\n  y\r\n\r\n    ==c==';
+    expect(convert(text)).toBe(text);
+  });
+
+  it('stays in a list that a line without indent goes on with', () => {
+    expect(convert('10)   x\ny\n\n      ==c==')).toBe('10)   x\ny\n\n      <b>c</b>');
+  });
+
+  it('leaves code after a list that an indented paragraph ended', () => {
+    const text = '1.       x\n\n  y\n\n    ==c==';
+    expect(convert(text)).toBe(text);
+  });
+
+  it('is text where it stays in the list', () => {
+    expect(convert('-   x\n\n    ==b==')).toBe('-   x\n\n    <b>b</b>');
+    expect(convert('1.    x\n\n     ==b==')).toBe('1.    x\n\n     <b>b</b>');
+  });
+});
+
+describe('a line that starts with $$ and is not closed', () => {
+  it.each(['$$ x\n==a==', '> [!note] T\n$$ ==a==\n', '> $$ x\n> ==a=='])(
+    'starts a formula in %j where a line follows',
+    text => {
+      expect(convert(text).replace('<b>T</b>\n', '[!note] T')).not.toContain('<b>');
+    },
+  );
+
+  it('starts a formula where the list goes on after an empty line', () => {
+    for (const text of ['- > x\n$$ ==a==\n\n- y', '- x\n$$ ==a==\n\n  y']) {
+      expect(convert(text)).toBe(text);
+    }
+  });
+
+  it('is text at the end of a list', () => {
+    expect(convert('- > x\n$$ ==a==\n')).toBe('- > x\n$$ <b>a</b>\n');
+    expect(convert('- > x\n$$ ==a==\n\ny')).toBe('- > x\n$$ <b>a</b>\n\ny');
+    expect(convert('- > x\n$$ ==a==\n- y')).toBe('- > x\n$$ <b>a</b>\n- y');
+  });
+
+  it('is text', () => {
+    expect(convert('> $$ ==a==\n')).toBe('> $$ <b>a</b>\n');
+    expect(convert('> [!note] T\n$$ ==a==')).toBe('> <b>T</b>\n>\n> $$ <b>a</b>');
+    expect(convert('$$x$$ ==a==')).toBe('$$x$$ <b>a</b>');
+  });
+});
+
+describe('text after a fence in a quote or a list', () => {
+  it.each([
+    ['> ```\n> code\n> ```\n> ==h==', '> ```\n> code\n> ```\n> <b>h</b>'],
+    ['> ```\n> code\n> ```\n>\n> ==h==', '> ```\n> code\n> ```\n>\n> <b>h</b>'],
+    [
+      '> [!note] T\n> ```\n> c\n> ```\n> > [!tip] in\n> > b',
+      '> <b>T</b>\n>\n> ```\n> c\n> ```\n> > <b>in</b>\n> >\n> > b',
+    ],
+    ['- ```\n  c\n  ```\n  ==h==', '- ```\n  c\n  ```\n  <b>h</b>'],
+    ['- a\n  ```\n  c\n  ```\n  ==h==', '- a\n  ```\n  c\n  ```\n  <b>h</b>'],
+    ['> ````\n> ```\n> ==x==\n> ````\n> ==h==', '> ````\n> ```\n> ==x==\n> ````\n> <b>h</b>'],
+    ['> ~~~\n> ```\n> ~~~\n> ==h==', '> ~~~\n> ```\n> ~~~\n> <b>h</b>'],
+    ['> ```\n> ``` x\n> ==x==\n> ```\n> ==h==', '> ```\n> ``` x\n> ==x==\n> ```\n> <b>h</b>'],
+    ['- ```\n  c\n\n  ==x==\n  ```\n  ==h==', '- ```\n  c\n\n  ==x==\n  ```\n  <b>h</b>'],
+    ['> ```\n> c\n\n==h==', '> ```\n> c\n\n<b>h</b>'],
+    ['> ```\n> c\n- ==h==', '> ```\n> c\n- <b>h</b>'],
+    ['- ```\n  c\n\n==h==', '- ```\n  c\n\n<b>h</b>'],
+    ['> ```a```\n> ==h==', '> ```a```\n> <b>h</b>'],
+    ['- a\n  ```\n3. ==h==', '- a\n  ```\n3. <b>h</b>'],
+  ])('converts %j', (text, expected) => {
+    expect(convert(text)).toBe(expected);
+  });
+
+  it.each([
+    '> ```\n> code\n```\n==h==',
+    '> ```\n> code\n```\n> ==h==',
+    '> ```\n> c\n> > ==x==',
+    '> > ```\n> > c\n> ==x==',
+    '- ```\n  c\n==x==',
+    '> ```\n>     ```\n> ==x==',
+  ])('keeps the code of %j', text => {
+    expect(convert(text)).toBe(text);
+  });
+});
+
+describe('what follows a callout title', () => {
+  it.each(['<div>\noutside\n</div>', '<!-- c -->', '<pre>\ny\n</pre>', '<?x?>', '<details>'])(
+    'leaves %j outside the quote',
+    after => {
+      expect(convert(`> [!note] T\n${after}`)).toBe(`> <b>T</b>\n${after}`);
+    },
+  );
+
+  it('keeps a formula block outside the quote, also on Steemit', () => {
+    expect(convert('> [!note] T\n$$\nx\n$$')).toBe('> <b>T</b>\n\n$$\nx\n$$');
+    expect(convert('> [!note] T\r\n$$x\r\ny$$')).toBe('> <b>T</b>\r\n\r\n$$x\r\ny$$');
+  });
+
+  it('takes a line with four spaces into a callout in a list', () => {
+    expect(convert('- > [!note] T\n    ==a==')).toBe('- > <b>T</b>\n  >\n  > <b>a</b>');
+    expect(convert('- > [!note] T\n      ==a==')).toBe('- > <b>T</b>\n      ==a==');
+  });
+
+  it('leaves a numbered list after a callout in a list outside it', () => {
+    expect(convert('- > [!note] T\n2. y')).toBe('- > <b>T</b>\n2. y');
+  });
+
+  it.each([
+    ['| a |\n|---|\n| 1 |', '> | a |\n> |---|\n> | 1 |'],
+    ['a | b\n--|--\n1 | 2\n\nz', '> a | b\n> --|--\n> 1 | 2\n\nz'],
+    ['2. y\n3. z', '> 2. y\n> 3. z'],
+    ['<span>s</span>', '> <span>s</span>'],
+    ['$$ x', '> $$ x'],
+    ['$$x$$ y', '> $$x$$ y'],
+  ])('takes %j into the quote', (after, written) => {
+    expect(convert(`> [!note] T\n${after}`)).toBe(`> <b>T</b>\n>\n${written}`);
+  });
+});
+
+describe('long texts of unclosed marks', () => {
+  it.each(['![', '![[', '[', '<!--', '[[', '](', '<a ', '$', '==a ', '- ', '> ', '```\n'])(
+    'takes little time for %j',
+    unit => {
+      const text = unit.repeat(Math.ceil(60000 / unit.length));
+      const mask = maskCode(text);
+      const start = Date.now();
+      convertCalloutsAndHighlights(text, mask);
+      expect(Date.now() - start).toBeLessThan(200);
+    },
+  );
+});
+
+describe('shapes that the second comparison found', () => {
+  it.each([
+    '> 1.   x\n>\n>     ==a==',
+    '>  <div>\n> ==a==',
+    '> ``.==x==`',
+    'a ``b ==c==` d',
+    '- ```\n  c\n> ---\n==x==',
+  ])('leaves %j as it is', text => {
+    expect(convert(text)).toBe(text);
+  });
+});
+
+describe('a number that does not start a list', () => {
+  it('leaves the deeply indented text after it as code', () => {
+    expect(convert('x\n10)  ==a==\n\n        ==b==')).toBe('x\n10)  <b>a</b>\n\n        ==b==');
+  });
+});
+
+describe('further paragraphs of a footnote', () => {
+  it('are text', () => {
+    expect(convert('a[^1]\n\n[^1]: b\n\n    ==c==')).toBe('a[^1]\n\n[^1]: b\n\n    <b>c</b>');
+  });
+});
+
+describe('many empty lines in a fence of a list', () => {
+  it('takes little time', () => {
+    const text = `- \`\`\`\n${'\n'.repeat(60000)}  a`;
+    const mask = maskCode(text);
+    const start = Date.now();
+    convertCalloutsAndHighlights(text, mask);
+    expect(Date.now() - start).toBeLessThan(200);
+  });
+});
+
+describe('a link address with brackets', () => {
+  it.each([
+    '[x](https://e.com/(a(b)==c==d))',
+    '[x](u(a(b(c)))==d==)',
+    '![x](https://e.com/(a(b)==c==d))',
+    '[x](u(a(b)) "t ==a==")',
+    '[x](\nu==a==)',
+    '[x](u "(==a==")',
+  ])('leaves %j as it is', text => {
+    expect(convert(text)).toBe(text);
+  });
+
+  it.each([
+    ['[x](a(b(c))) ==e==', '[x](a(b(c))) <b>e</b>'],
+    ['[x]((==a==)', '[x]((<b>a</b>)'],
+  ])('writes %j in bold where there is no link', (text, expected) => {
+    expect(convert(text)).toBe(expected);
+  });
+});
+
 describe('the mask', () => {
   it('moves with the text, counted in UTF-16 units', () => {
     for (const eol of ['\n', '\r\n']) {
