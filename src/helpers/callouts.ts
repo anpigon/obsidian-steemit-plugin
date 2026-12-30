@@ -46,14 +46,16 @@ const FENCE = /^(?:`{3}|~{3})/;
 const BLOCK_START = /^(?:#{1,6}(?:[ \t]|$)|`{3}|~{3}|>|(?:[-*_])(?:[ \t]*[-*_]){2,}[ \t]*$)/;
 const FENCE_OPEN = /^(?:`{3,}(?=[^`]*$)|~{3,})/;
 const CALLOUT = /^\[!([^[\]|]*)(?:\|[^\]]*)?\][+-]?(?=[ \t]|$)/;
-const DELIMITER_ROW = /^\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
+const DELIMITER_ROW = /^\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*(?:\|[ \t]*)?$/;
 // Lines that start HTML which goes on to a blank line, or to its end.
 const HTML_BLOCK =
   /^<\/?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|meta|nav|noframes|ol|optgroup|option|p|param|section|source|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?=[\s/>]|$)/i;
 const LONE_TAG = /^<\/?[a-z][a-z0-9-]*(?:\s[^<>]*)?\/?>[ \t]*$/i;
+const SWALLOWS = /<(?:!--|(?:script|style|textarea|title|iframe|noframes|noscript|xmp|noembed)\b)/i;
 const RAW_HTML = /^<(script|pre|style|textarea)(?=[\s>]|$)/i;
 // Indented as far as code, after the quote marks.
-const DEEP = /^(?: {0,3}>[ ]?)*(?: {4}| {0,3}\t)/;
+// Written so that a space after a quote mark can be read in one way only.
+const DEEP = /^(?: {0,3}>(?: (?= {3}>))?)*(?: ?(?: {4}| {0,3}\t))/;
 
 /**
  * Whether a line after a title is indented as far as code. Where the callout is in a list, that
@@ -84,6 +86,13 @@ function parseLines(text: string) {
     let indented = false;
     let codeIndent: number | undefined;
     let columns = listColumns.get(0) ?? [];
+    // A rule is of one mark and space only. It is looked for where nothing else follows, and not
+    // again after each list marker.
+    let ruleFrom = body.length;
+    const mark = body.trimEnd().at(-1) ?? '';
+    if ('-*_='.includes(mark)) {
+      while (ruleFrom && [mark, ' ', '\t'].includes(body[ruleFrom - 1])) ruleFrom--;
+    }
     for (;;) {
       const space = /^[ \t]*/.exec(body.slice(position))?.[0] ?? '';
       const rest = body.slice(position + space.length);
@@ -103,8 +112,9 @@ function parseLines(text: string) {
         if (body[position] === ' ') position++;
         continue;
       }
-      const item = RULE.test(rest) ? null : BULLET.exec(rest);
-      const code = item || RULE.test(rest) ? null : CODE_ITEM.exec(rest);
+      const rule = position + space.length >= ruleFrom && RULE.test(rest);
+      const item = rule ? null : BULLET.exec(rest);
+      const code = item || rule ? null : CODE_ITEM.exec(rest);
       if (item ?? code) {
         const length = item
           ? item[0].length
@@ -140,7 +150,11 @@ function parseLines(text: string) {
         const counted = Math.min(column ?? 0, lowered.get(depth) ?? Infinity);
         if (blank && (column === undefined ? outside : width >= counted + 4)) codeIndent = width;
         // A paragraph after an empty line ends the items whose text it does not reach.
-        if (blank) listColumns.set(depth, columns.filter(value => value <= width));
+        if (blank)
+          listColumns.set(
+            depth,
+            columns.filter(value => value <= width),
+          );
         // Obsidian counts from a further line of an item that is indented less than its text.
         if (!blank && width > 0 && width < (columns.at(-1) ?? 0)) {
           lowered.set(depth, Math.min(width, lowered.get(depth) ?? width));
@@ -274,6 +288,8 @@ function findRawLines(lines: Line[], mask: string) {
   let until: string | RegExp | undefined;
   /** The quote depth of the line that opened the block. */
   let openedIn = 0;
+  /** The open block has HTML that takes all that follows, also after its quote. */
+  let swallows = false;
   /** The first line of the deepest quote since the last empty line. */
   let quote: Line | undefined;
   /** For each depth of quotes, where indented code was last read to, and with what indent. */
@@ -293,6 +309,20 @@ function findRawLines(lines: Line[], mask: string) {
         continue;
       }
     }
+    // An empty line with fewer quote marks ends a quote, and in most cases the block in it.
+    if (line.depth < openedIn && !rest.trim() && !swallows) until = undefined;
+    if (until !== undefined) {
+      swallows ||= SWALLOWS.test(rest);
+      if (until === '') {
+        // An empty list item or quote of another depth does not end it.
+        if (rest.trim() || line.listed || line.depth !== openedIn) raw.add(index);
+        else until = undefined;
+      } else {
+        raw.add(index);
+        if (typeof until === 'string' ? rest.includes(until) : until.test(rest)) until = undefined;
+      }
+      continue;
+    }
     if (line.codeIndent !== undefined) {
       raw.add(index);
       let next = index + 1;
@@ -310,17 +340,6 @@ function findRawLines(lines: Line[], mask: string) {
       indentedCode.set(line.depth, { end: next, indent: line.codeIndent });
       continue;
     }
-    if (until !== undefined) {
-      if (until === '') {
-        // An empty list item or quote of another depth does not end it.
-        if (rest.trim() || line.listed || line.depth !== openedIn) raw.add(index);
-        else until = undefined;
-      } else {
-        raw.add(index);
-        if (typeof until === 'string' ? rest.includes(until) : until.test(rest)) until = undefined;
-      }
-      continue;
-    }
     // HTML can start after up to three spaces.
     const html = widthOf(rest) < 4 ? rest.trimStart() : rest;
     const marker = FENCE_OPEN.exec(rest.trimStart())?.[0];
@@ -335,6 +354,8 @@ function findRawLines(lines: Line[], mask: string) {
     }
     if (mask[line.start + line.content] === CODE) continue;
     // A line that only starts with `$$` is text, and a formula within it is found later.
+    openedIn = line.depth;
+    swallows = SWALLOWS.test(rest);
     if (line.math || (rest.startsWith('$$') && rest.trimEnd().slice(2).endsWith('$$'))) {
       raw.add(index);
       if (line.math) until = '$$';
@@ -351,7 +372,6 @@ function findRawLines(lines: Line[], mask: string) {
     ) {
       raw.add(index);
       until = '';
-      openedIn = line.depth;
     }
   }
   return { raw, code };
@@ -427,7 +447,8 @@ function calloutEdits(lines: Line[], callout: Callout): Edit[] {
   if (written.trim()) {
     const start = line.start + title + written.length - written.trimStart().length;
     const end = line.start + title + written.trimEnd().length;
-    const backslashes = /\\*$/.exec(written.trimEnd())?.[0].length ?? 0;
+    let backslashes = 0;
+    while (written.trimEnd().at(-1 - backslashes) === '\\') backslashes++;
     edits.push({ start: line.start + bracket, end: start, insert: '<b>' });
     // A backslash at the end would escape the closing tag.
     edits.push({
@@ -553,38 +574,93 @@ function findSegments(
   return segments;
 }
 
-/** The `)` of each `(` that has one. Those in a title or in `<>` do not count. */
-function matchParentheses(text: string) {
+// What can be between `(` and `)` of a link that goes over lines: an address and a title, with
+// one line end before, between and after them.
+const LINK_OVER_LINES =
+  /^[ \t]*(?:\r?\n[ \t]*)?(?:(?:<[^<>\n]*>|[^\s<]\S*)(?:(?:[ \t]+|[ \t]*\r?\n[ \t]*)(?:"[^"]*"|'[^']*'|\([^()]*\)))?[ \t]*(?:\r?\n[ \t]*)?)?$/;
+
+/**
+ * The `)` of each `(` that has one. Those in a title or in `<>` do not count. Only a link goes on
+ * after a line end, and not after one in `breaks`, where a new block starts.
+ */
+function matchParentheses(text: string, breaks: Set<number>) {
   const closing = new Map<number, number>();
   const open: number[] = [];
   let lineEnd = -1;
+  let lastLineEnd = -1;
+  const isLink = (from: number | undefined) => from !== undefined && text[from - 1] === ']';
   for (let at = 0; at < text.length; at++) {
     const char = text[at];
-    if (char === '(') open.push(at);
-    else if (char === ')') {
+    if (char === ')') {
       const from = open.pop();
-      if (from !== undefined) closing.set(from, at);
+      // What a link holds over lines is looked at once: it is the only `(` that was kept.
+      if (from === undefined) continue;
+      if (from > lastLineEnd || LINK_OVER_LINES.test(text.slice(from + 1, at))) {
+        closing.set(from, at);
+      }
     } else if (char === '\n') {
-      // A destination can start on the next line, but it does not go on to another one.
-      if (!/\]\(\r?$/.test(text.slice(Math.max(0, at - 3), at))) open.length = 0;
-    } else if (open.length) {
-      const quoted = (char === '"' || char === "'") && /\s/.test(text[at - 1]);
-      const angled = char === '<' && text[at - 1] === '(';
-      if (!quoted && !angled) continue;
-      if (lineEnd < at) lineEnd = (text.indexOf('\n', at) + 1 || text.length + 1) - 1;
-      const end = text.indexOf(angled ? '>' : char, at + 1);
-      if (end >= 0 && end < lineEnd) at = end;
+      lastLineEnd = at;
+      const from = open.at(-1);
+      const goesOn =
+        from !== undefined &&
+        isLink(from) &&
+        !breaks.has(at) &&
+        LINK_OVER_LINES.test(text.slice(from + 1, at + 1));
+      open.length = 0;
+      if (goesOn) open.push(from);
+    } else {
+      if (open.length && /\s/.test(text[at - 1]) && `"'(`.includes(char)) {
+        // A title. In one line its `(` and `)` are matched like any others.
+        if (lineEnd < at) lineEnd = (text.indexOf('\n', at) + 1 || text.length + 1) - 1;
+        const end = text.indexOf(char === '(' ? ')' : char, at + 1);
+        if (end >= 0 && end < lineEnd && char !== '(') {
+          at = end;
+          continue;
+        }
+        // A title of a link can go over lines.
+        if (end > lineEnd && isLink(open.at(-1))) {
+          let next = lineEnd;
+          while (next >= 0 && next < end && !breaks.has(next)) next = text.indexOf('\n', next + 1);
+          if (next < 0 || next >= end) {
+            lastLineEnd = text.lastIndexOf('\n', end);
+            at = end;
+            continue;
+          }
+        }
+      } else if (char === '<' && text[at - 1] === '(' && open.length) {
+        const end = text.indexOf('>', at + 1);
+        if (lineEnd < at) lineEnd = (text.indexOf('\n', at) + 1 || text.length + 1) - 1;
+        if (end >= 0 && end < lineEnd) {
+          at = end;
+          continue;
+        }
+      }
+      if (char === '(') open.push(at);
     }
   }
   return closing;
+}
+
+/** The line ends that a link cannot go over. */
+function findBreaks(lines: Line[]) {
+  const breaks = new Set<number>();
+  /** How many quotes are open. A line with fewer marks can go on with the text of them. */
+  let open = 0;
+  for (const line of lines) {
+    const blank = !contentOf(line).trim();
+    const starts = blank || line.depth > open || line.listed || line.newItem || endsQuote(line);
+    open = starts ? line.depth : open;
+    if (starts && line.start) breaks.add(line.start - 1);
+  }
+  return breaks;
 }
 
 /**
  * Hides wikilinks and embeds with their labels, images, and the destinations of links. It goes
  * through the text once, so that many marks that are never closed take no longer.
  */
-function hideLinks(text: string, hide: (start: number, end: number) => void) {
-  const closing = matchParentheses(text);
+function hideLinks(text: string, breaks: Set<number>, hide: (start: number, end: number) => void) {
+  const closing = matchParentheses(text, breaks);
   let wikilink: number | undefined;
   let image: number | undefined;
   for (const match of text.matchAll(/!?\[\[|!\[|\]|\n/g)) {
@@ -603,6 +679,9 @@ function hideLinks(text: string, hide: (start: number, end: number) => void) {
     }
   }
 }
+
+const DEFINITION =
+  /^[ >]*\[(?!\^)[^\]\n]+\]:[ \t]*(?:\r?\n[ >]*)?(?:<[^<>\n]*>|\S+)(?:(?:[ \t]+|[ \t]*\r?\n[ >]*)(?:"[^"]*"|'[^']*'|\([^()]*\)))?[ \t]*\r?$/gm;
 
 const HIDDEN = 1;
 const CLOSES_ONLY = 2;
@@ -635,8 +714,16 @@ function hideTargets(text: string, mask: string, lines: Line[]) {
     /<\/?[a-z][a-z0-9-]*(?:\s+[^\s"'=<>`/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*\s*\/?>/gi,
   );
   hideAll(/<[a-z][a-z0-9+.-]+:[^<>\s]*>/gi);
-  hideLinks(seen, hide);
-  hideAll(/\[\^[^\]\n]*\]|\^\[/g);
+  hideLinks(seen, findBreaks(lines), hide);
+  // The address of a reference, and its title, can be on the lines after the label.
+  for (const match of seen.matchAll(DEFINITION)) {
+    if (!/\n[ >]*\r?\n/.test(match[0])) hide(match.index, match.index + match[0].length);
+  }
+  // A label that is not closed is matched as well, so that no later `[^` looks for its end again.
+  for (const match of seen.matchAll(/\[\^[^\]\n]*\]?/g)) {
+    if (match[0].endsWith(']')) hide(match.index, match.index + match[0].length);
+  }
+  hideAll(/\^\[/g);
   // Labels of references, which have to stay the same as in their definitions.
   const labels = new Set(
     Array.from(seen.matchAll(/^[ >]*\[([^\]\n]+)\]:/gm), match => match[1].toLowerCase()),
@@ -679,7 +766,9 @@ function canBeBold(inner: string, marks: number[]) {
   if (brackets) return false;
 
   const tags: string[] = [];
-  for (const [, slash, name, self] of inner.matchAll(/<(\/?)([a-z][a-z0-9-]*)[^<>]*?(\/?)>/gi)) {
+  for (const [, slash, name, self] of inner.matchAll(
+    /<(\/?)([a-z][a-z0-9-]*)(?![a-z0-9-])[^<>]*?(\/?)>/gi,
+  )) {
     if (self || VOID_TAGS.test(name)) continue;
     if (!slash) tags.push(name.toLowerCase());
     else if (tags.pop() !== name.toLowerCase()) return false;
@@ -694,15 +783,46 @@ function canBeBold(inner: string, marks: number[]) {
   });
 }
 
+/**
+ * The code spans of a text, from the mark that opens each to the end of the one that closes it.
+ * A span can open with a part of a run of backticks, and closes with a whole run of that length.
+ */
+function findCodeSpans(text: string) {
+  const runs = Array.from(text.matchAll(/`+/g), match => ({
+    start: match.index,
+    length: match[0].length,
+  }));
+  /** The runs of each length, and how many of them are passed. */
+  const lengths = new Map<number, { indexes: number[]; passed: number }>();
+  for (const [index, { length }] of runs.entries()) {
+    const same = lengths.get(length) ?? { indexes: [], passed: 0 };
+    same.indexes.push(index);
+    lengths.set(length, same);
+  }
+  const spans: [number, number][] = [];
+  for (let index = 0; index < runs.length; index++) {
+    const { start, length } = runs[index];
+    // A backslash takes the first backtick.
+    for (let size = text[start - 1] === '\\' ? length - 1 : length; size > 0; size--) {
+      const same = lengths.get(size);
+      if (!same) continue;
+      while (same.indexes[same.passed] <= index) same.passed++;
+      if (same.passed === same.indexes.length) continue;
+      index = same.indexes[same.passed];
+      spans.push([start + length - size, runs[index].start + size]);
+      break;
+    }
+  }
+  return spans;
+}
+
 function highlightEdits(view: string, hidden: Uint8Array, [start, end]: [number, number]) {
   const edits: Edit[] = [];
   const text = view.slice(start, end);
   // A paragraph goes on in lines without quote marks, and so does a code span in Obsidian.
   const code = new Uint8Array(text.length);
   // Obsidian also opens one with a part of a run of backticks that has no partner as a whole.
-  for (const match of text.matchAll(/(?<!\\)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/g)) {
-    code.fill(HIDDEN, match.index, match.index + match[0].length);
-  }
+  for (const [from, to] of findCodeSpans(text)) code.fill(HIDDEN, from, to);
   const flags = (at: number) =>
     hidden[start + at] | hidden[start + at + 1] | code[at] | code[at + 1];
   // Where a highlight can close: a "==" that no space is before. They are passed over once.

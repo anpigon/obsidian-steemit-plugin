@@ -416,3 +416,104 @@ describe('the mask', () => {
     }
   });
 });
+
+describe('the end of a block on an indented line', () => {
+  it.each([
+    '<pre>\n\n    </pre>\n\n',
+    '<!--\n\n    -->\n\n',
+    '$$\n\n    $$\n\n',
+    '> <pre>\n>\n>     </pre>\n>\n> ',
+    '- <pre>\n\n      </pre>\n\n',
+    '- x\n\n  $$\n\n      $$\n\n  ',
+    '<pre>\n\n-      </pre>\n\n',
+    '> <pre>\n\n',
+    '> <div>\n\n',
+    '> $$\n\n',
+    '> > <pre>\n>\n> ',
+  ])('is found: %j', block => {
+    expect(convert(`${block}==h==`)).toBe(`${block}<b>h</b>`);
+  });
+
+  it.each([
+    '> <pre>\n>\n==h==',
+    '> <!--\n\n==h==',
+    '<pre>\n\n    ==h==\n</pre>',
+    '> <script>\n\n==h==',
+    '> <iframe>\n\n==h==',
+    '> <pre>\n<!--\n\n==h==',
+  ])('is not taken too early in %j', text => {
+    expect(convert(text)).toBe(text);
+  });
+});
+
+describe('a link over two lines', () => {
+  it.each([
+    '[x](foo==bar==\n)',
+    '[x](foo==bar==\n"t")',
+    '[x](\nfoo==bar==\n)',
+    '> [x](foo==bar==\n> )',
+    '> [x](foo==bar==\n)',
+    '[x](foo==bar==  \n  "t"  \n  )',
+    '[x](a==b==\r\n)',
+    '- [x](a==b==\n  )',
+    '[x](u "t ==a==\n==b==")',
+    "[x](u\n'==t=='\n)",
+    '[x](u\n(==t==)\n)',
+    '[x](u (t\n==s==))',
+    '> [x](\na==b==\n> "t ==s==")',
+    '> - [x](foo==bar==\n"t\n>   ==s==")',
+    '[a]:\nfoo==bar==',
+    '> [a]:\n> ==u==',
+    '[a]:\nu "==t=="',
+    '[a]: u "t\n==x=="',
+  ])('leaves %j as it is', text => {
+    expect(convert(text)).toBe(text);
+  });
+
+  it('keeps the address of an image', () => {
+    expect(convert('![x](a==b==\n) ==h==')).toBe('![x](a==b==\n) <b>h</b>');
+  });
+
+  it.each([
+    '[x](foo ==h==\n\n)',
+    '[x](foo ==h==\n)',
+    '[x](foo==h==\n\n)',
+    '[x](\n\nfoo==h==)',
+    '[x](foo==h==\nb)',
+    '[x](\n==h== b)',
+    '- [x](foo==h==\n- )',
+    '[x](foo==h==\n# )',
+    '[x](foo==h==\n> )',
+    '[x](foo==h==\n---\n)',
+    '[x](u "t\n\n==h==")',
+    '[x](u "t\n- ==h==")',
+    '[a]:\n==h== w',
+  ])('is none in %j', text => {
+    expect(convert(text)).toContain('<b>h</b>');
+  });
+});
+
+describe('long input for a pattern', () => {
+  const runs = (length: number) => {
+    let text = '';
+    for (let n = 1; text.length < length; n++) text += `${'`'.repeat(n)} `;
+    return text;
+  };
+  it.each([
+    ['list markers in one line', `${'- '.repeat(32000)}x`],
+    ['a run of backticks', `a ${'`'.repeat(64000)} ==h==`],
+    ['runs of backticks', `a ${runs(64000)} ==h==`],
+    ['quote marks after a title', `> [!a]\n${'> '.repeat(32)}x`],
+    ['spaces in a table delimiter', `a|\n-- ${'\t'.repeat(64000)}x`],
+    ['backslashes in a title', `> [!a] ${'\\'.repeat(64000)}x`],
+    ['footnote marks', '[^'.repeat(32000)],
+    ['a tag name in a highlight', `==<${'a'.repeat(64000)}==`],
+    ['link addresses that go on', `[x](${'\n'.repeat(1)}${'a'.repeat(64000)}\n)`],
+    ['titles that go on', '[x](u "'.repeat(9000)],
+  ])('takes linear time with %s', (_, text) => {
+    const mask = maskCode(text);
+    const start = Date.now();
+    convertCalloutsAndHighlights(text, mask);
+    expect(Date.now() - start).toBeLessThan(500);
+  });
+});
