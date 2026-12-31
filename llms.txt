@@ -2,7 +2,7 @@
 
 > The Steemit plugin for Obsidian is a community plugin that publishes the current Markdown note to the Steemit blockchain blogging platform. You choose the title, tags and rewards before publishing, and the post is signed on your computer with your posting key.
 
-Version 0.9.3, checked on 2026-12-29. Community plugin by anpigon, MIT license. Not an official Obsidian or Steemit product.
+Version 0.10.0, checked on 2026-12-31. Community plugin by anpigon, MIT license. Not an official Obsidian or Steemit product.
 
 ## Facts
 - Publish from your note: Run one command, check the details, press Publish.
@@ -11,9 +11,10 @@ Version 0.9.3, checked on 2026-12-29. Community plugin by anpigon, MIT license. 
 - Tags and rewards: Set defaults once. Choose 50/50, 100% Power Up, or decline payout.
 - Images go along: PNG, JPEG, GIF and WebP images from your vault are uploaded to steemitimages.com when you publish. They are public; you can turn this off in the publish window.
 - Preview first: “Preview” in the publish window shows the text exactly as it will be sent, and how the post will look.
+- Callouts and highlights: Callouts become quotes with a bold title, and ==highlights== become bold text, because Steemit shows neither. Your note is not changed.
 - Comments stay out: %% comments %% are not published, except inside code.
 - Properties are settings: title, tags, category and permlink are read from the note and written back after publishing, together with url and steemit-record.
-- Links that keep working: A wikilink to a note you have published becomes a Steemit link. Inside code it stays as written.
+- Links that keep working: A wikilink to a note you have published becomes a Steemit link. Inside code it stays as written. The publish window lists links that become plain text and embedded notes that are left out.
 - Dataview results: With Dataview installed, dataview blocks are published as their results, also inside quotes, callouts and lists; dataviewjs blocks and examples in indented code are not run. The publish window warns you if a result may show something from a %% comment.
 - Import a post: Put a post URL in the url property and run “Import from URL”. This replaces the content of the open note.
 - Import into a new note: “Import post into a new note” creates a note from a post’s address. No open note is needed, and no file is replaced.
